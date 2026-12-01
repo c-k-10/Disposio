@@ -53,8 +53,11 @@ public sealed record AngemeldeterBenutzer(long Id, string Vorname, string Nachna
 /// Ergebnis der Rechteprüfung für Firmendaten: Nur Daten dieser Firma dürfen gelesen oder geändert
 /// werden. AbteilungId ist die Abteilung des Kontos (falls zugeordnet); beim Admin-Zugang null.
 /// Ansichten des Abteilungsleiters zeigen damit nur die eigene Abteilung.
+/// Rolle ist die Bezeichnung aus public.rolle, mit der die Prüfung bestanden wurde (z. B. „Abteilungsleiter“,
+/// wenn er in einer Disponenten-Ansicht arbeitet). Sie gehört in die Spalte rolle des Aktionsprotokolls (#222).
+/// Beim Admin-Zugang und bei der Statistik null.
 /// </summary>
-public sealed record FirmenZugriff(long UnternehmenId, long? AbteilungId);
+public sealed record FirmenZugriff(long UnternehmenId, long? AbteilungId, string? Rolle = null);
 
 /// <summary>
 /// Anmeldung = Fachkonto (Firma, Rolle) in der eigenen Tabelle finden + Passwort prüfen.
@@ -297,7 +300,10 @@ public static class AuthService
         }
 
         var benutzer = BenutzerSitzung.AktuellerBenutzer;
-        if (benutzer?.UnternehmenId is not long unternehmenId || !benutzer.FirmenRollen.Contains(rolle))
+        // Eine Rolle zählt auch, wenn sie in einer anderen enthalten ist: Der Abteilungsleiter
+        // darf alle Disponenten-Ansichten öffnen (#220). Siehe FirmenRollenKatalog.Eingeschlossen.
+        var berechtigteRollen = FirmenRollenKatalog.BerechtigteRollen(rolle);
+        if (benutzer?.UnternehmenId is not long unternehmenId || !benutzer.FirmenRollen.Any(eigene => berechtigteRollen.Contains(eigene)))
         {
             throw new UnauthorizedAccessException("Für diese Ansicht fehlt Ihrem Konto die passende Rolle.");
         }
@@ -305,20 +311,26 @@ public static class AuthService
         // Konto aktiv, Firma nicht gesperrt, gleiche Firma und Rolle noch vorhanden? Wird eine Firma
         // gesperrt, endet so auch eine schon laufende Sitzung bei der nächsten Aktion.
         // Die Abteilung wird für die Ansichten des Abteilungsleiters mitgeliefert, damit sie nur die
-        // eigene Abteilung zeigen.
+        // eigene Abteilung zeigen. Die dritte Spalte ist die Rolle fürs Aktionsprotokoll: Hat das Konto
+        // mehrere passende Rollen, gewinnt die zuerst genannte (die angefragte Rolle selbst).
         const string query = $"""
-            SELECT b.unternehmen_id, b.abteilung_id FROM public.benutzer b
+            SELECT b.unternehmen_id, b.abteilung_id,
+                   (SELECT r.bezeichnung FROM public.benutzer_rolle br
+                    JOIN public.rolle r ON r.rollen_id = br.rollen_id
+                    WHERE br.benutzer_id = b.benutzer_id AND r.bezeichnung = ANY($3::text[])
+                    ORDER BY array_position($3::text[], r.bezeichnung::text) LIMIT 1)
+            FROM public.benutzer b
             WHERE b.benutzer_id = $1::bigint AND b.aktiv = true AND b.unternehmen_id = $2::bigint
               AND {FirmaNichtGesperrt}
               AND EXISTS (SELECT 1 FROM public.benutzer_rolle br
                           JOIN public.rolle r ON r.rollen_id = br.rollen_id
-                          WHERE br.benutzer_id = b.benutzer_id AND r.bezeichnung = $3)
+                          WHERE br.benutzer_id = b.benutzer_id AND r.bezeichnung = ANY($3::text[]))
             """;
         var rows = await new NeonSqlClient().QueryAsync(query, new string?[]
         {
             benutzer.Id.ToString(CultureInfo.InvariantCulture),
             unternehmenId.ToString(CultureInfo.InvariantCulture),
-            FirmenRollenKatalog.DatenbankName(rolle)
+            TextArray(berechtigteRollen.Select(FirmenRollenKatalog.DatenbankName))
         }, cancellationToken).ConfigureAwait(false);
         if (rows.Count != 1 || !ReferenceEquals(benutzer, BenutzerSitzung.AktuellerBenutzer) ||
             BenutzerSitzung.Firmenzugang is not null)
@@ -328,7 +340,7 @@ public static class AuthService
         }
 
         long? abteilungId = rows[0][1] is string abteilung ? long.Parse(abteilung, CultureInfo.InvariantCulture) : null;
-        return new FirmenZugriff(unternehmenId, abteilungId);
+        return new FirmenZugriff(unternehmenId, abteilungId, rows[0][2]);
     }
 
     /// <summary>
@@ -386,6 +398,11 @@ public static class AuthService
 
         return new FirmenZugriff(unternehmenId, null);
     }
+
+    // PostgreSQL-Array-Literal für $n::text[], z. B. {"Disponent","Abteilungsleiter"}.
+    // Jeder Eintrag steht in Anführungszeichen, damit Schrägstriche oder Kommas im Namen nichts verändern.
+    private static string TextArray(IEnumerable<string> werte) =>
+        "{" + string.Join(",", werte.Select(wert => "\"" + wert.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"")) + "}";
 
     private static bool PasswortPasst(string passwort, string hash)
     {

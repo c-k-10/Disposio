@@ -254,10 +254,10 @@ public sealed class TourRepository
                 FROM neu n
                 WHERE x.auftrag_id = ANY($12::bigint[]) AND x.unternehmen_id = $1::bigint AND x.tour_id IS NULL
             ), protokoll AS (
-                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id)
+                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id, rolle)
                 SELECT CASE WHEN $13::bigint IS NULL THEN 'Entwicklungsansicht' ELSE 'Benutzer' END,
                        'Tour angelegt', 'Gespeichert', 'Tour ' || n.tournummer,
-                       n.unternehmen_id, n.abteilung_id, $13::bigint
+                       n.unternehmen_id, n.abteilung_id, $13::bigint, $15::varchar
                 FROM neu n
             )
             SELECT tour_id FROM neu
@@ -278,7 +278,8 @@ public sealed class TourRepository
             "{" + string.Join(",", auftraege.Select(Text)) + "}",      // $12
             // Wer plant: das angemeldete Konto (beim Admin-Zugang der MegakrasserAdmin selbst).
             BenutzerSitzung.AktuellerBenutzer is { } benutzer ? Text(benutzer.Id) : null,  // $13
-            TourWerte.StoppStatusOffen                                 // $14
+            TourWerte.StoppStatusOffen,                                // $14
+            zugriff.Rolle                                              // $15 Rolle fürs Aktionsprotokoll (#222)
         };
 
         try
@@ -575,11 +576,11 @@ public sealed class TourRepository
                 FROM ziel z WHERE t.tour_id = z.tour_id
                 RETURNING t.tour_id, t.tournummer, t.unternehmen_id, t.abteilung_id
             ), protokoll AS (
-                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id)
+                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id, rolle)
                 SELECT CASE WHEN $8::bigint IS NULL THEN 'Entwicklungsansicht' ELSE 'Benutzer' END,
                        'Tour zugewiesen', 'Gespeichert',
                        'Tour ' || g.tournummer || ': ' || $3 || CASE WHEN COALESCE($4, $5) IS NULL THEN ' entfernt' ELSE ' gesetzt' END,
-                       g.unternehmen_id, g.abteilung_id, $8::bigint
+                       g.unternehmen_id, g.abteilung_id, $8::bigint, $9::varchar
                 FROM geaendert g
             )
             SELECT tournummer FROM geaendert
@@ -590,7 +591,8 @@ public sealed class TourRepository
             fahrer && id is long f1 ? Text(f1) : null,
             !fahrer && id is long f2 ? Text(f2) : null,
             TourWerte.StatusGeplant, TourWerte.StatusZugewiesen,
-            BenutzerSitzung.AktuellerBenutzer is { } benutzer ? Text(benutzer.Id) : null
+            BenutzerSitzung.AktuellerBenutzer is { } benutzer ? Text(benutzer.Id) : null,
+            zugriff.Rolle
         }, cancellationToken);
         if (rows.Count != 1)
             throw new ArgumentException("Die Tour lässt sich nicht mehr ändern: Sie ist schon unterwegs oder abgeschlossen, " +
@@ -638,10 +640,10 @@ public sealed class TourRepository
                 UPDATE public.auftrag x SET tour_id = NULL FROM a WHERE x.auftrag_id = a.auftrag_id
                 RETURNING x.auftrag_id
             ), protokoll AS (
-                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id)
+                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id, rolle)
                 SELECT CASE WHEN $3::bigint IS NULL THEN 'Entwicklungsansicht' ELSE 'Benutzer' END,
                        'Sendung aus Tour genommen', 'Gespeichert', 'Sendung ' || a.auftragsnummer || ' aus Tour ' || a.tournummer,
-                       $1::bigint, a.abteilung_id, $3::bigint
+                       $1::bigint, a.abteilung_id, $3::bigint, $6::varchar
                 FROM a
             )
             SELECT a.tour_id, a.tournummer,
@@ -653,7 +655,7 @@ public sealed class TourRepository
         {
             firma, Text(auftragId),
             BenutzerSitzung.AktuellerBenutzer is { } benutzer ? Text(benutzer.Id) : null,
-            TourWerte.StatusGeplant, TourWerte.StatusZugewiesen
+            TourWerte.StatusGeplant, TourWerte.StatusZugewiesen, zugriff.Rolle
         }, cancellationToken);
         if (rows.Count != 1)
             throw new ArgumentException("Die Sendung lässt sich nicht mehr aus der Tour nehmen: Die Tour ist schon unterwegs " +
@@ -832,9 +834,9 @@ public sealed class TourRepository
                 FROM ziel z WHERE t.tour_id = z.tour_id
                 RETURNING t.tour_id, t.tournummer, t.unternehmen_id, t.abteilung_id
             ), protokoll AS (
-                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id)
+                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id, rolle)
                 SELECT CASE WHEN $5::bigint IS NULL THEN 'Entwicklungsansicht' ELSE 'Benutzer' END,
-                       'Tour zugewiesen', 'Gespeichert', 'Tour ' || g.tournummer, g.unternehmen_id, g.abteilung_id, $5::bigint
+                       'Tour zugewiesen', 'Gespeichert', 'Tour ' || g.tournummer, g.unternehmen_id, g.abteilung_id, $5::bigint, $7::varchar
                 FROM geaendert g
             )
             SELECT tour_id FROM geaendert
@@ -843,7 +845,7 @@ public sealed class TourRepository
         {
             Text(zugriff.UnternehmenId), Text(tourId), Text(fahrerId), Text(fahrzeugId),
             BenutzerSitzung.AktuellerBenutzer is { } benutzer ? Text(benutzer.Id) : null,
-            TourWerte.StatusZugewiesen
+            TourWerte.StatusZugewiesen, zugriff.Rolle
         }, cancellationToken);
         if (rows.Count != 1)
             throw new ArgumentException("Die Zuweisung konnte nicht gespeichert werden: Die Tour ist inzwischen abgeschlossen, " +

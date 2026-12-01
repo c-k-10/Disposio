@@ -40,12 +40,16 @@ public sealed class ProtokollRepository
         CancellationToken cancellationToken)
     {
         // Wer: Name des Kontos. Ein Plattformkonto (ohne Firma) wird als Disposio-Admin markiert.
-        // Ohne Konto (Entwicklungsansicht) steht dort die Akteur-Art.
+        // Ohne Konto (Entwicklungsansicht) steht dort die Akteur-Art. Dahinter die Rolle, in der die Aktion
+        // ausgeführt wurde (Migration 020, #222), z. B. „Max Muster (als Abteilungsleiter)“. Ältere Einträge ohne Rolle
+        // zeigen nur den Namen.
         const string query = """
             SELECT p.zeitpunkt,
                    CASE WHEN b.benutzer_id IS NULL THEN p.akteur_art
                         WHEN b.unternehmen_id IS NULL THEN b.vorname || ' ' || b.nachname || ' (Disposio-Admin)'
-                        ELSE b.vorname || ' ' || b.nachname END,
+                        ELSE b.vorname || ' ' || b.nachname
+                             || COALESCE(' (als ' || CASE p.rolle WHEN 'Inhaber/Geschäftsführer' THEN 'Inhaber / Geschäftsführer'
+                                                                  ELSE p.rolle END || ')', '') END,
                    u.firmenname, p.aktion, COALESCE(p.detail, '')
             FROM public.aktionsprotokoll p
             LEFT JOIN public.benutzer b ON b.benutzer_id = p.benutzer_id

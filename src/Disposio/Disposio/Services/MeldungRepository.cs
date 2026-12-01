@@ -96,9 +96,9 @@ public sealed class MeldungRepository
             WHERE fz.fahrzeug_id = m.fahrzeug_id AND fz.unternehmen_id = $1::bigint
             RETURNING fz.kennzeichen
         ), p AS (
-            INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id)
+            INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id, rolle)
             SELECT 'Benutzer', 'Meldung bearbeitet', $4, m.titel || ' · ' || f.kennzeichen || ' · Fahrzeug ' || $9,
-                   $1::bigint, $11::bigint, $10::bigint
+                   $1::bigint, $11::bigint, $10::bigint, $12::varchar
             FROM m, f
         )
         SELECT count(*) FROM m
@@ -170,7 +170,8 @@ public sealed class MeldungRepository
             e.Art == MeldungWerte.ArtTank ? e.Liter?.ToString(CultureInfo.InvariantCulture) : null, // $8
             fahrzeugStatus,                                                               // $9
             BenutzerSitzung.AktuellerBenutzer is { } benutzer ? Text(benutzer.Id) : null, // $10
-            zugriff.AbteilungId is long abteilung ? Text(abteilung) : null                // $11
+            zugriff.AbteilungId is long abteilung ? Text(abteilung) : null,               // $11
+            zugriff.Rolle                                                                 // $12 Rolle (#222)
         };
 
         try

@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- L04 „Fahrzeug bearbeiten · Abteilung“: Verfügbarkeit und Kapazitäten eines Fahrzeugs der eigenen Abteilung pflegen.
+     Startwert: Fahrzeug-Id aus L02. Kennzeichen, Klasse, Aufbau und Abteilung sind nur zu sehen; sie ändert der
+     Fuhrparkmanager (F02). Pflichtfelder sind mit * markiert, fehlerhafte Felder werden rot umrandet. -->
+<UserControl
+    x:Class="Disposio.Views.L04FahrzeugBearbeiten"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <StackPanel Spacing="18">
+        <!-- #219: Ladefehler deutlich in Rot. -->
+        <Border x:Name="AusfallKarte" Background="{StaticResource InputBrush}" BorderBrush="{StaticResource ErrorBrush}"
+                BorderThickness="4,0,0,0" CornerRadius="4" Padding="18,12" Visibility="Collapsed">
+            <StackPanel Spacing="4">
+                <TextBlock x:Name="AusfallTitel" Text="Fahrzeug nicht verfügbar" Style="{StaticResource NormalText}" FontWeight="SemiBold" />
+                <TextBlock x:Name="AusfallText" Style="{StaticResource FehlerText}" TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+
+        <Border Style="{StaticResource KarteStyle}">
+            <StackPanel Spacing="22">
+                <StackPanel Spacing="4">
+                    <TextBlock x:Name="FormularTitel" Text="Fahrzeug wird geladen …" Style="{StaticResource UeberschriftText}" />
+                    <TextBlock x:Name="AktualisiertText" Style="{StaticResource HinweisText}" />
+                </StackPanel>
+
+                <!-- Nur zur Ansicht: Stammdaten pflegt der Fuhrparkmanager. -->
+                <Border Background="{StaticResource InputBrush}" BorderBrush="{StaticResource AccentBrush}"
+                        BorderThickness="4,0,0,0" CornerRadius="4" Padding="18,12">
+                    <StackPanel Spacing="6">
+                        <TextBlock x:Name="StammdatenText" Style="{StaticResource NormalText}" TextWrapping="Wrap" Text="–" />
+                        <TextBlock Style="{StaticResource HinweisText}" TextWrapping="Wrap"
+                                   Text="Kennzeichen, Fahrzeugklasse, Aufbau und Abteilung ändert der Fuhrparkmanager. Hier pflegen Sie Verfügbarkeit und Kapazitäten." />
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="Verfügbarkeit" Style="{StaticResource UeberschriftText}" />
+                <Grid ColumnSpacing="18">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="Status *" Style="{StaticResource FeldLabel}" />
+                        <ComboBox x:Name="StatusBox" Style="{StaticResource FormComboBox}" PlaceholderText="Bitte wählen"
+                                  AutomationProperties.Name="Status" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1">
+                        <TextBlock x:Name="TemperaturLabel" Text="Solltemperatur (°C)" Style="{StaticResource FeldLabel}" />
+                        <TextBox x:Name="TemperaturBox" Style="{StaticResource FormTextBox}" MaxLength="6" IsEnabled="False"
+                                 PlaceholderText="nur bei Frische" AutomationProperties.Name="Solltemperatur" />
+                    </StackPanel>
+                </Grid>
+
+                <TextBlock Text="Kapazität" Style="{StaticResource UeberschriftText}" />
+                <Grid ColumnSpacing="18" RowSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                <StackPanel>
+                    <TextBlock Text="Nutzlast (kg) *" Style="{StaticResource FeldLabel}" />
+                    <TextBox x:Name="NutzlastBox" Style="{StaticResource FormTextBox}" MaxLength="7" InputScope="Number"
+                             PlaceholderText="z. B. 25000" AutomationProperties.Name="Nutzlast in Kilogramm" />
+                </StackPanel>
+                <StackPanel Grid.Column="1">
+                    <TextBlock Text="Euro-Palettenstellplätze *" Style="{StaticResource FeldLabel}" />
+                    <TextBox x:Name="StellplaetzeBox" Style="{StaticResource FormTextBox}" MaxLength="3" InputScope="Number"
+                             PlaceholderText="z. B. 33" AutomationProperties.Name="Euro-Palettenstellplätze" />
+                </StackPanel>
+                <StackPanel Grid.Row="1">
+                    <TextBlock Text="Nutzbare Ladelänge (m) *" Style="{StaticResource FeldLabel}" />
+                    <TextBox x:Name="LaengeBox" Style="{StaticResource FormTextBox}" MaxLength="6"
+                             PlaceholderText="z. B. 13,6" AutomationProperties.Name="Nutzbare Ladelänge in Metern" />
+                </StackPanel>
+                <StackPanel Grid.Row="1" Grid.Column="1">
+                    <TextBlock Text="Nutzbare Lademeter *" Style="{StaticResource FeldLabel}" />
+                    <TextBox x:Name="LademeterBox" Style="{StaticResource FormTextBox}" MaxLength="6"
+                             PlaceholderText="z. B. 13,6" AutomationProperties.Name="Nutzbare Lademeter" />
+                </StackPanel>
+                <StackPanel Grid.Row="2">
+                    <TextBlock Text="Innenbreite (m) *" Style="{StaticResource FeldLabel}" />
+                    <TextBox x:Name="BreiteBox" Style="{StaticResource FormTextBox}" MaxLength="6"
+                             PlaceholderText="z. B. 2,45" AutomationProperties.Name="Innenbreite in Metern" />
+                </StackPanel>
+                <StackPanel Grid.Row="2" Grid.Column="1">
+                    <TextBlock Text="Innenhöhe (m) *" Style="{StaticResource FeldLabel}" />
+                    <TextBox x:Name="HoeheBox" Style="{StaticResource FormTextBox}" MaxLength="6"
+                             PlaceholderText="z. B. 2,6" AutomationProperties.Name="Innenhöhe in Metern" />
+                </StackPanel>
+                </Grid>
+
+                <StackPanel Spacing="10">
+                    <TextBlock Style="{StaticResource HinweisText}"
+                               Text="Pflichtfelder sind mit * markiert. Kommazahlen mit Komma oder Punkt eingeben, zum Beispiel 13,6." />
+                    <TextBlock x:Name="FehlerAnzeige" Style="{StaticResource FehlerText}" TextWrapping="Wrap" Visibility="Collapsed" />
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <Button x:Name="SpeichernButton" Content="Änderungen speichern" Style="{StaticResource PrimaryButton}"
+                                IsEnabled="False" Click="Speichern_Click" />
+                        <Button x:Name="AbbrechenButton" Content="Abbrechen" Style="{StaticResource DashboardButton}"
+                                Click="Abbrechen_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

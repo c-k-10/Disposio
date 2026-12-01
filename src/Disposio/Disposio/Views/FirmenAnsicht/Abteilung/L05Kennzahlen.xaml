@@ -1,0 +1,248 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- L05 „Kennzahlen der Abteilung“: Leistung der eigenen Abteilung nach Zeitraum. Oben Zeitraum und Kennzahl wählen,
+     darunter vier Kennzahlen, die gewählte Kennzahl der letzten fünf Werktage als Balken und das Ergebnis je
+     Fahrzeugklasse. „Bericht exportieren“ speichert alles als PDF. Titel und Untertitel setzt der Rahmen. -->
+<UserControl
+    x:Class="Disposio.Views.L05Kennzahlen"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Disposio.Views">
+
+    <StackPanel Spacing="18">
+        <!-- „Ihr Bereich: Frische · Kennzahlen anderer Abteilungen sind ausgeblendet.“ -->
+        <Border Background="{StaticResource InputBrush}" BorderBrush="{StaticResource AccentBrush}"
+                BorderThickness="4,0,0,0" CornerRadius="4" Padding="18,12">
+            <TextBlock x:Name="BereichText" Style="{StaticResource NormalText}" TextWrapping="Wrap"
+                       Text="Ihr Bereich wird geladen …" />
+        </Border>
+
+        <!-- #219: Datenausfall deutlich in Rot, nie nur als grauer Text. -->
+        <Border x:Name="AusfallKarte" Background="{StaticResource InputBrush}" BorderBrush="{StaticResource ErrorBrush}"
+                BorderThickness="4,0,0,0" CornerRadius="4" Padding="18,12" Visibility="Collapsed">
+            <StackPanel Spacing="4">
+                <TextBlock x:Name="AusfallTitel" Text="Daten nicht verfügbar" Style="{StaticResource NormalText}" FontWeight="SemiBold" />
+                <TextBlock x:Name="AusfallText" Style="{StaticResource FehlerText}" TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+
+        <Border x:Name="OhneAbteilungKarte" Style="{StaticResource KarteStyle}" Visibility="Collapsed">
+            <TextBlock Style="{StaticResource NormalText}" TextWrapping="Wrap"
+                       Text="Ihrem Konto ist noch keine Abteilung zugeordnet. Bitte wenden Sie sich an Ihren Kundenadmin." />
+        </Border>
+
+        <StackPanel x:Name="InhaltBereich" Spacing="18">
+            <TextBlock Text="* Pflichtfeld" Style="{StaticResource HinweisText}" />
+
+            <!-- Auswertung eingrenzen -->
+            <Border Style="{StaticResource KarteStyle}">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Auswertung eingrenzen" Style="{StaticResource UeberschriftText}" />
+                    <Grid ColumnSpacing="16" RowSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Von *" Style="{StaticResource FeldLabel}" />
+                            <CalendarDatePicker x:Name="VonAuswahl" Style="{StaticResource FormDatePicker}"
+                                                PlaceholderText="TT.MM.JJJJ" AutomationProperties.Name="Von" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="Bis *" Style="{StaticResource FeldLabel}" />
+                            <CalendarDatePicker x:Name="BisAuswahl" Style="{StaticResource FormDatePicker}"
+                                                PlaceholderText="TT.MM.JJJJ" AutomationProperties.Name="Bis" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="1">
+                            <TextBlock Text="Kennzahl *" Style="{StaticResource FeldLabel}" />
+                            <ComboBox x:Name="KennzahlAuswahl" Style="{StaticResource FormComboBox}"
+                                      AutomationProperties.Name="Kennzahl" SelectionChanged="Kennzahl_SelectionChanged" />
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock x:Name="FehlerText" Style="{StaticResource FehlerText}" Visibility="Collapsed" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <!-- Datenstand und Status links, „Auswertung aktualisieren“ rechts. Der Datenstand bleibt immer sichtbar (#218). -->
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                    <ProgressRing x:Name="LadeAnzeige" Width="20" Height="20" IsActive="False" Visibility="Collapsed" />
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock x:Name="AktualisiertText" Style="{StaticResource NormalText}" TextWrapping="Wrap" Text="Noch nicht ausgewertet" />
+                        <TextBlock x:Name="ZeitraumGeaendertText" Style="{StaticResource FehlerText}" TextWrapping="Wrap" Visibility="Collapsed"
+                                   Text="Zeitraum geändert: Die Zahlen gelten noch für den alten Zeitraum. Bitte „Auswertung aktualisieren“." />
+                        <TextBlock x:Name="StatusText" Style="{StaticResource HinweisText}" TextWrapping="Wrap" Visibility="Collapsed" />
+                    </StackPanel>
+                </StackPanel>
+                <Button x:Name="AktualisierenKnopf" Grid.Column="1" Content="Auswertung aktualisieren"
+                        Style="{StaticResource PrimaryButton}" Click="Aktualisieren_Click" />
+            </Grid>
+
+            <!-- Ergebnisse erst nach dem ersten erfolgreichen Laden. Veraltete Zahlen nach einem Ausfall werden blass. -->
+            <StackPanel x:Name="ErgebnisBereich" Spacing="18" Visibility="Collapsed">
+            <!-- Kennzahlen: vier gleich breite Kacheln. -->
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Style="{StaticResource KarteStyle}" Padding="22,18">
+                    <StackPanel Spacing="4">
+                        <TextBlock x:Name="TourenWert" Text="–" FontSize="32" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" />
+                        <TextBlock Text="Abgeschlossene Touren" Style="{StaticResource HinweisText}" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Style="{StaticResource KarteStyle}" Padding="22,18">
+                    <StackPanel Spacing="4">
+                        <TextBlock x:Name="PuenktlichWert" Text="–" FontSize="32" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" />
+                        <TextBlock Text="Pünktlich im Zeitfenster" Style="{StaticResource HinweisText}" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="2" Style="{StaticResource KarteStyle}" Padding="22,18">
+                    <StackPanel Spacing="4">
+                        <TextBlock x:Name="AuslastungWert" Text="–" FontSize="32" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" />
+                        <TextBlock Text="Ø Lademeter-Auslastung" Style="{StaticResource HinweisText}" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="3" Style="{StaticResource KarteStyle}" Padding="22,18">
+                    <StackPanel Spacing="4">
+                        <TextBlock x:Name="VerspaetetWert" Text="–" FontSize="32" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" />
+                        <TextBlock x:Name="VerspaetetText" Text="Verspätete Anlieferungen" Style="{StaticResource HinweisText}" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- Diagramm links, Tabelle nach Fahrzeugklasse rechts. -->
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Border Style="{StaticResource KarteStyle}" VerticalAlignment="Stretch">
+                    <StackPanel Spacing="14">
+                        <TextBlock x:Name="DiagrammTitel" Text="Pünktlichkeit · letzte 5 Werktage" Style="{StaticResource UeberschriftText}" />
+                        <StackPanel Spacing="8">
+                            <Grid ColumnSpacing="14" Height="170">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Spacing="6" VerticalAlignment="Bottom">
+                                    <TextBlock x:Name="Wert0" Text="–" Style="{StaticResource HinweisText}" HorizontalAlignment="Center" />
+                                    <Border x:Name="Balken0" Height="0" Background="{StaticResource AccentBrush}" CornerRadius="3,3,0,0" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Bottom">
+                                    <TextBlock x:Name="Wert1" Text="–" Style="{StaticResource HinweisText}" HorizontalAlignment="Center" />
+                                    <Border x:Name="Balken1" Height="0" Background="{StaticResource AccentBrush}" CornerRadius="3,3,0,0" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Spacing="6" VerticalAlignment="Bottom">
+                                    <TextBlock x:Name="Wert2" Text="–" Style="{StaticResource HinweisText}" HorizontalAlignment="Center" />
+                                    <Border x:Name="Balken2" Height="0" Background="{StaticResource AccentBrush}" CornerRadius="3,3,0,0" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="3" Spacing="6" VerticalAlignment="Bottom">
+                                    <TextBlock x:Name="Wert3" Text="–" Style="{StaticResource HinweisText}" HorizontalAlignment="Center" />
+                                    <Border x:Name="Balken3" Height="0" Background="{StaticResource AccentBrush}" CornerRadius="3,3,0,0" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="4" Spacing="6" VerticalAlignment="Bottom">
+                                    <TextBlock x:Name="Wert4" Text="–" Style="{StaticResource HinweisText}" HorizontalAlignment="Center" />
+                                    <Border x:Name="Balken4" Height="0" Background="{StaticResource AccentBrush}" CornerRadius="3,3,0,0" />
+                                </StackPanel>
+                            </Grid>
+                            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" />
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="Tag0" Grid.Column="0" Text="" Style="{StaticResource HinweisText}" HorizontalAlignment="Center" />
+                                <TextBlock x:Name="Tag1" Grid.Column="1" Text="" Style="{StaticResource HinweisText}" HorizontalAlignment="Center" />
+                                <TextBlock x:Name="Tag2" Grid.Column="2" Text="" Style="{StaticResource HinweisText}" HorizontalAlignment="Center" />
+                                <TextBlock x:Name="Tag3" Grid.Column="3" Text="" Style="{StaticResource HinweisText}" HorizontalAlignment="Center" />
+                                <TextBlock x:Name="Tag4" Grid.Column="4" Text="" Style="{StaticResource HinweisText}" HorizontalAlignment="Center" />
+                            </Grid>
+                        </StackPanel>
+                        <TextBlock x:Name="DiagrammLeer" Style="{StaticResource HinweisText}" Visibility="Collapsed" TextWrapping="Wrap"
+                                   Text="Im gewählten Zeitraum liegt kein Werktag." />
+                        <TextBlock x:Name="DiagrammLuecke" Style="{StaticResource HinweisText}" Visibility="Collapsed" TextWrapping="Wrap"
+                                   Text="„–“ = an diesem Tag keine auswertbaren Daten (kein Wert, nicht 0)." />
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Column="1" Style="{StaticResource KarteStyle}" VerticalAlignment="Stretch">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Ergebnis nach Fahrzeugklasse" Style="{StaticResource UeberschriftText}" />
+                        <Border Background="{StaticResource InputBrush}" CornerRadius="4" Padding="12,10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.6*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="1.2*" />
+                                    <ColumnDefinition Width="1.2*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Fahrzeugklasse" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
+                                <TextBlock Grid.Column="1" Text="Touren" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
+                                <TextBlock Grid.Column="2" Text="Pünktlichkeit" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
+                                <TextBlock Grid.Column="3" Text="Ø Auslastung" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
+                            </Grid>
+                        </Border>
+                        <ItemsControl x:Name="KlassenListe">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="local:KlassenZeile">
+                                    <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="12,12">
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="1.6*" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="1.2*" />
+                                                <ColumnDefinition Width="1.2*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{x:Bind Klasse}" Style="{StaticResource NormalText}" TextWrapping="Wrap" />
+                                            <TextBlock Grid.Column="1" Text="{x:Bind Touren}" Style="{StaticResource NormalText}" />
+                                            <TextBlock Grid.Column="2" Text="{x:Bind Puenktlichkeit}" Style="{StaticResource NormalText}" />
+                                            <TextBlock Grid.Column="3" Text="{x:Bind Auslastung}" Style="{StaticResource NormalText}" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock x:Name="KlassenLeer" Style="{StaticResource HinweisText}" Visibility="Collapsed"
+                                   Text="Keine abgeschlossenen Touren im gewählten Zeitraum." />
+                        <TextBlock x:Name="KlassenLuecke" Style="{StaticResource HinweisText}" Visibility="Collapsed" TextWrapping="Wrap"
+                                   Text="„–“ = für diese Fahrzeugklasse nicht berechenbar, siehe Hinweise zur Datengrundlage." />
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- #219: Was in den Zahlen fehlt, steht hier ausdrücklich. -->
+            <Border x:Name="DatenHinweisKarte" Style="{StaticResource KarteStyle}" Visibility="Collapsed">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="Hinweise zur Datengrundlage" Style="{StaticResource UeberschriftText}" />
+                    <TextBlock x:Name="DatenHinweisText" Style="{StaticResource NormalText}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <Button x:Name="ExportKnopf" Content="Bericht exportieren" Style="{StaticResource DashboardButton}"
+                        IsEnabled="False" Click="Exportieren_Click" />
+                <Button Content="Zur Übersicht" Style="{StaticResource DashboardButton}" Click="ZurUebersicht_Click" />
+            </StackPanel>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

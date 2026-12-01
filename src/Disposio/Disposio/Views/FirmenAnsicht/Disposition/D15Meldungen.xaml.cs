@@ -47,6 +47,9 @@ namespace Disposio.Views
             _kontext = kontext;
             if (kontext.Parameter is long schadenId)
                 _startSchluessel = $"{MeldungWerte.ArtSchaden}:{schadenId}";
+            // L01 übergibt den Schlüssel direkt („Schaden:12“ oder „Tankvorgang:7“), damit auch Tankbelege vorgewählt sind.
+            else if (kontext.Parameter is string schluessel)
+                _startSchluessel = schluessel;
 
             StatusFilter.Items.Add(AlleStatus);
             StatusFilter.Items.Add(NurOffene);

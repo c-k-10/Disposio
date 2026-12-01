@@ -10,6 +10,10 @@ namespace Disposio.Views
     {
         public static UIElement? Erstellen(FirmenAnsichtKontext kontext) => kontext.Ansicht.Id switch
         {
+            "L01" => new L01Abteilungsuebersicht(kontext),
+            "L02" => new L02Fahrzeuge(kontext),
+            "L04" => new L04FahrzeugBearbeiten(kontext),
+            "L05" => new L05Kennzahlen(kontext),
             _ => null
         };
     }
