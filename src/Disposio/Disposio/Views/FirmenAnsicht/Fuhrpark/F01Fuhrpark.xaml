@@ -2,7 +2,7 @@
 <!-- F01 „Fuhrparkübersicht“: alle Fahrzeuge des eigenen Unternehmens, der Weg zu „Fahrzeug anlegen / bearbeiten“ (F02)
      und „Inaktiv setzen“. Inaktive (ausgemusterte) Fahrzeuge sind zuerst ausgeblendet.
      Je Fahrzeug stehen auch der aktuelle Fahrer (F03) und der Wartungsstatus (F04) dabei.
-     „Tankvorgänge“ öffnet F06 für das Fahrzeug. -->
+     „Tankvorgänge“ öffnet F06 für das Fahrzeug, „Dokumente“ öffnet F07 (Fahrzeugdokumente, #191). -->
 <UserControl
     x:Class="Disposio.Views.F01Fuhrpark"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -120,6 +120,9 @@
                                         <Button Content="Tankvorgänge" Style="{StaticResource DashboardButton}"
                                                 MinHeight="34" Padding="12,4" FontSize="13" Click="Tankvorgaenge_Click"
                                                 AutomationProperties.Name="{x:Bind TankvorgaengeBeschreibung}" />
+                                        <Button Content="Dokumente" Style="{StaticResource DashboardButton}"
+                                                MinHeight="34" Padding="12,4" FontSize="13" Click="Dokumente_Click"
+                                                AutomationProperties.Name="{x:Bind DokumenteBeschreibung}" />
                                         <Button Content="{x:Bind AktivUmschaltenText}" Style="{StaticResource DashboardButton}"
                                                 MinHeight="34" Padding="12,4" FontSize="13" Click="AktivUmschalten_Click"
                                                 AutomationProperties.Name="{x:Bind AktivUmschaltenBeschreibung}" />

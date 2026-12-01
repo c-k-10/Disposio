@@ -15,7 +15,7 @@ namespace Disposio.Views
     // Oben steht immer, von wann die angezeigten Zahlen sind.
     // #219: Ein Ausfall erscheint rot oben; alte Zahlen bleiben sichtbar, aber blass und als veraltet gekennzeichnet.
     // Ohne erfolgreiches Laden gibt es gar keine Zahlen statt „0“.
-    // Meldungen öffnen D15 mit der gewählten Meldung, „Fahrzeuge öffnen“ öffnet L02.
+    // Meldungen öffnen L03 mit der gewählten Meldung, „Fahrzeuge öffnen“ öffnet L02.
     public sealed partial class L01Abteilungsuebersicht : UserControl
     {
         private static readonly CultureInfo Deutsch = CultureInfo.GetCultureInfo("de-DE");
@@ -51,14 +51,14 @@ namespace Disposio.Views
 
         private async void Aktualisieren_Click(object sender, RoutedEventArgs e) => await LadenAsync();
 
-        // D15 wählt die Meldung über ihren Schlüssel „Art:Id“ direkt aus (Schaden wie Tankvorgang).
+        // L03 (= D15, auf die eigene Abteilung begrenzt) wählt die Meldung über ihren Schlüssel „Art:Id“ direkt aus.
         private void Meldung_Click(object sender, RoutedEventArgs e)
         {
             if (sender is Button { Tag: AbteilungMeldungZeile zeile })
-                _kontext.Oeffnen("D15", zeile.Schluessel);
+                _kontext.Oeffnen("L03", zeile.Schluessel);
         }
 
-        private void AlleMeldungen_Click(object sender, RoutedEventArgs e) => _kontext.Oeffnen("D15");
+        private void AlleMeldungen_Click(object sender, RoutedEventArgs e) => _kontext.Oeffnen("L03");
 
         private void Fahrzeuge_Click(object sender, RoutedEventArgs e) => _kontext.Oeffnen("L02");
 

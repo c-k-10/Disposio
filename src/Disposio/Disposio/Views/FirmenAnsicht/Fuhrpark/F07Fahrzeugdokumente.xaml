@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- F07 „Fahrzeugdokumente“ (#191): Dokumente je Fahrzeug mit Nummer/Bezeichnung, Ablaufdatum und optional einer Datei.
+     Startwert: Fahrzeug-Id aus F01 („Dokumente“). Oben die Liste, unten das Formular zum Erfassen bzw. Bearbeiten.
+     Pflichtfelder sind mit * markiert, fehlerhafte Felder werden rot umrandet. Braucht Migration 021. -->
+<UserControl
+    x:Class="Disposio.Views.F07Fahrzeugdokumente"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Disposio.Views">
+
+    <StackPanel Spacing="18">
+        <!-- Fahrzeug wählen -->
+        <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="420" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <TextBlock Text="Fahrzeug" Style="{StaticResource FeldLabel}" />
+                <ComboBox x:Name="FahrzeugBox" Style="{StaticResource FormComboBox}" PlaceholderText="Fahrzeug wählen"
+                          SelectionChanged="Fahrzeug_SelectionChanged" AutomationProperties.Name="Fahrzeug" />
+            </StackPanel>
+            <Button x:Name="NeuLadenButton" Grid.Column="1" Content="Erneut laden" Style="{StaticResource DashboardButton}"
+                    VerticalAlignment="Bottom" Click="NeuLaden_Click" />
+            <Button Grid.Column="3" Content="Zur Fuhrparkübersicht" Style="{StaticResource DashboardButton}"
+                    VerticalAlignment="Bottom" Click="Zurueck_Click" />
+        </Grid>
+
+        <!-- Datenstand (#218) und Status -->
+        <StackPanel Orientation="Horizontal" Spacing="12">
+            <ProgressRing x:Name="LadeAnzeige" Width="18" Height="18" IsActive="False" Visibility="Collapsed" />
+            <StackPanel Spacing="2" VerticalAlignment="Center">
+                <TextBlock x:Name="AktualisiertText" Style="{StaticResource NormalText}" Text="Noch nicht geladen" />
+                <TextBlock x:Name="StatusText" Style="{StaticResource HinweisText}" TextWrapping="Wrap" Visibility="Collapsed" />
+            </StackPanel>
+        </StackPanel>
+
+        <!-- #219: Ausfall oder fehlende Migration deutlich in Rot -->
+        <Border x:Name="AusfallKarte" Background="{StaticResource InputBrush}" BorderBrush="{StaticResource ErrorBrush}"
+                BorderThickness="4,0,0,0" CornerRadius="4" Padding="18,12" Visibility="Collapsed">
+            <StackPanel Spacing="4">
+                <TextBlock x:Name="AusfallTitel" Text="Daten nicht verfügbar" Style="{StaticResource NormalText}" FontWeight="SemiBold" />
+                <TextBlock x:Name="AusfallText" Style="{StaticResource FehlerText}" TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+
+        <!-- Liste -->
+        <Border x:Name="ListeKarte" Style="{StaticResource KarteStyle}">
+            <StackPanel Spacing="12">
+                <TextBlock x:Name="ListeTitel" Text="Dokumente" Style="{StaticResource UeberschriftText}" />
+                <Border Background="{StaticResource InputBrush}" CornerRadius="4" Padding="14,10">
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.4*" />
+                            <ColumnDefinition Width="1.6*" />
+                            <ColumnDefinition Width="1*" />
+                            <ColumnDefinition Width="1*" />
+                            <ColumnDefinition Width="200" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Dokumentart" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="1" Text="Nummer / Bezeichnung" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="2" Text="Gültig bis" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="3" Text="Datei" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
+                    </Grid>
+                </Border>
+
+                <ItemsControl x:Name="DokumentListe">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="local:FahrzeugdokumentZeile">
+                            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,12">
+                                <Grid ColumnSpacing="16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.4*" />
+                                        <ColumnDefinition Width="1.6*" />
+                                        <ColumnDefinition Width="1*" />
+                                        <ColumnDefinition Width="1*" />
+                                        <ColumnDefinition Width="200" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{x:Bind Art}" Style="{StaticResource NormalText}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Bind Nummer}" Style="{StaticResource NormalText}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{x:Bind Bemerkung}" Style="{StaticResource HinweisText}" TextWrapping="Wrap"
+                                                   Visibility="{x:Bind BemerkungSichtbar}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Bind GueltigBis}" Style="{StaticResource NormalText}" />
+                                        <TextBlock Text="abgelaufen" Style="{StaticResource FehlerText}" FontSize="12"
+                                                   Visibility="{x:Bind AbgelaufenSichtbar}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="3" VerticalAlignment="Center">
+                                        <HyperlinkButton Content="{x:Bind DateiText}" Tag="{x:Bind Id}" Padding="0,2"
+                                                         Visibility="{x:Bind DateiSichtbar}" Click="Herunterladen_Click"
+                                                         ToolTipService.ToolTip="Datei herunterladen" />
+                                        <TextBlock Text="keine Datei" Style="{StaticResource HinweisText}"
+                                                   Visibility="{x:Bind OhneDateiSichtbar}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right"
+                                                VerticalAlignment="Center">
+                                        <Button Content="Bearbeiten" Tag="{x:Bind Id}" Style="{StaticResource DashboardButton}"
+                                                MinHeight="34" Padding="12,4" FontSize="13" Click="Bearbeiten_Click"
+                                                AutomationProperties.Name="{x:Bind BearbeitenBeschreibung}" />
+                                        <Button Content="Entfernen" Tag="{x:Bind Id}" Style="{StaticResource DashboardButton}"
+                                                MinHeight="34" Padding="12,4" FontSize="13" Click="Entfernen_Click"
+                                                AutomationProperties.Name="{x:Bind EntfernenBeschreibung}" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock x:Name="LeerText" Style="{StaticResource HinweisText}" TextWrapping="Wrap" Visibility="Collapsed" />
+            </StackPanel>
+        </Border>
+
+        <!-- Formular: Erfassen oder Bearbeiten -->
+        <Border x:Name="FormularKarte" Style="{StaticResource KarteStyle}">
+            <StackPanel Spacing="16">
+                <TextBlock x:Name="FormularTitel" Text="Dokument erfassen" Style="{StaticResource UeberschriftText}" />
+                <Grid ColumnSpacing="18" RowSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <StackPanel>
+                        <TextBlock Text="Dokumentart *" Style="{StaticResource FeldLabel}" />
+                        <ComboBox x:Name="ArtBox" Style="{StaticResource FormComboBox}" PlaceholderText="Bitte wählen"
+                                  AutomationProperties.Name="Dokumentart" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Text="Nummer / Bezeichnung *" Style="{StaticResource FeldLabel}" />
+                        <TextBox x:Name="NummerBox" Style="{StaticResource FormTextBox}" MaxLength="100"
+                                 PlaceholderText="z. B. Versicherungsschein 4711-2026" AutomationProperties.Name="Nummer oder Bezeichnung" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="1">
+                        <TextBlock x:Name="AblaufLabel" Text="Gültig bis (Ablaufdatum) *" Style="{StaticResource FeldLabel}" />
+                        <CalendarDatePicker x:Name="AblaufPicker" Style="{StaticResource FormDatePicker}"
+                                            PlaceholderText="Datum wählen" FirstDayOfWeek="Monday"
+                                            DateFormat="{}{day.integer(2)}.{month.integer(2)}.{year.full}"
+                                            AutomationProperties.Name="Gültig bis" />
+                        <CheckBox x:Name="UnbefristetBox" Content="Läuft nicht ab" Margin="0,6,0,0"
+                                  Checked="Unbefristet_Changed" Unchecked="Unbefristet_Changed" />
+                    </StackPanel>
+                    <StackPanel Grid.Row="1" Grid.Column="1">
+                        <TextBlock Text="Bemerkung" Style="{StaticResource FeldLabel}" />
+                        <TextBox x:Name="BemerkungBox" Style="{StaticResource FormTextBox}" MaxLength="500"
+                                 PlaceholderText="optional, z. B. Versicherer oder Prüfstelle" AutomationProperties.Name="Bemerkung" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Spacing="6">
+                        <TextBlock Text="Datei (PDF, JPG oder PNG, höchstens 10 MB)" Style="{StaticResource FeldLabel}" />
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <Button x:Name="DateiWaehlenButton" Content="Datei wählen …" Style="{StaticResource DashboardButton}"
+                                    Click="DateiWaehlen_Click" />
+                            <Button x:Name="DateiEntfernenButton" Content="Datei entfernen" Style="{StaticResource DashboardButton}"
+                                    Visibility="Collapsed" Click="DateiEntfernen_Click" />
+                            <TextBlock x:Name="DateiText" Style="{StaticResource HinweisText}" VerticalAlignment="Center"
+                                       TextWrapping="Wrap" Text="Keine Datei gewählt – das Dokument kann auch ohne Datei erfasst werden." />
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+
+                <TextBlock x:Name="FehlerAnzeige" Style="{StaticResource FehlerText}" TextWrapping="Wrap" Visibility="Collapsed" />
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <Button x:Name="SpeichernButton" Content="Dokument speichern" Style="{StaticResource PrimaryButton}"
+                            Click="Speichern_Click" />
+                    <Button x:Name="ZuruecksetzenButton" Content="Abbrechen" Style="{StaticResource DashboardButton}"
+                            Click="Zuruecksetzen_Click" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

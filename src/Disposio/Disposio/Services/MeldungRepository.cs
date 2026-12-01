@@ -9,17 +9,28 @@ using Disposio.Models;
 namespace Disposio.Services;
 
 /// <summary>
-/// D15 „Meldungen bearbeiten“: Tank- und Schadensmeldungen der Fahrer-App sichten und bearbeiten.
-/// Wie überall: erst die Rolle Disponent prüfen, dann nur Meldungen zu Fahrzeugen dieser Firma.
-/// Speichern ändert Meldung, Fahrzeugstatus und Aktionsprotokoll in einem Befehl: entweder alles oder nichts.
+/// D15 „Meldungen bearbeiten“ (Disponent) und L03 „Tankvorgang / Schaden prüfen“ (Abteilungsleiter): Tank- und
+/// Schadensmeldungen der Fahrer-App sichten und bearbeiten. Wie überall: erst die Rolle prüfen, dann nur Meldungen
+/// zu Fahrzeugen dieser Firma. Mit der Rolle Abteilungsleiter zusätzlich nur Fahrzeuge der eigenen Abteilung –
+/// beim Laden und beim Speichern. Speichern ändert Meldung, Fahrzeugstatus und Aktionsprotokoll in einem Befehl:
+/// entweder alles oder nichts.
 /// </summary>
 public sealed class MeldungRepository
 {
-    private const FirmenRolle Rolle = FirmenRolle.Disponent;
+    private readonly FirmenRolle _rolle;
+
+    /// <param name="rolle">Disponent (D15, ganze Firma) oder Abteilungsleiter (L03, nur eigene Abteilung).</param>
+    public MeldungRepository(FirmenRolle rolle = FirmenRolle.Disponent)
+    {
+        if (rolle is not (FirmenRolle.Disponent or FirmenRolle.Abteilungsleiter))
+            throw new ArgumentOutOfRangeException(nameof(rolle), "Meldungen bearbeiten nur Disponent und Abteilungsleiter.");
+        _rolle = rolle;
+    }
 
     private readonly Lazy<NeonSqlClient> _client = new(() => new NeonSqlClient());
 
-    // Alle offenen Meldungen bis zum Datum und erledigte der letzten 30 Tage davor. $1 Firma, $2 Datum.
+    // Alle offenen Meldungen bis zum Datum und erledigte der letzten 30 Tage davor. $1 Firma, $2 Datum,
+    // $3 Abteilung (NULL = ganze Firma; gesetzt nur für den Abteilungsleiter in L03).
     // Offen wie in D01: Status enthält nicht erledigt / abgeschlossen / geschlossen / repariert.
     private const string MeldungenQuery = """
         SELECT x.art, x.id, x.titel, x.hinweis, x.status, x.notiz, x.bearbeiter, x.kosten, x.liter,
@@ -39,6 +50,7 @@ public sealed class MeldungRepository
             FROM public.tankvorgang t
         ) x
         JOIN public.fahrzeug fz ON fz.fahrzeug_id = x.fahrzeug_id AND fz.unternehmen_id = $1::bigint
+             AND ($3::bigint IS NULL OR fz.abteilung_id = $3::bigint)
         LEFT JOIN public.fahrer fa ON fa.fahrer_id = x.fahrer_id
         LEFT JOIN public.benutzer b ON b.benutzer_id = fa.benutzer_id AND b.unternehmen_id = $1::bigint
         LEFT JOIN LATERAL (
@@ -68,7 +80,8 @@ public sealed class MeldungRepository
         """;
 
     // $1 Firma, $2 Art, $3 Id, $4 Status, $5 Notiz, $6 Zuständig, $7 Kosten, $8 Liter (nur Tank), $9 Fahrzeugstatus,
-    // $10 angemeldetes Konto, $11 Abteilung. Nur Meldungen zu Fahrzeugen der Firma, nur Zuständige der Firma.
+    // $10 angemeldetes Konto, $11 Abteilung des Kontos (fürs Protokoll), $12 Rolle, $13 Abteilungsgrenze (NULL = keine).
+    // Nur Meldungen zu Fahrzeugen der Firma (bzw. der Abteilung), nur Zuständige der Firma.
     private const string SpeichernQuery = """
         WITH bearbeiter AS (
             SELECT b.benutzer_id FROM public.benutzer b
@@ -79,6 +92,7 @@ public sealed class MeldungRepository
             FROM public.fahrzeug fz, bearbeiter
             WHERE $2 = 'Schaden' AND m.schaden_id = $3::bigint
               AND fz.fahrzeug_id = m.fahrzeug_id AND fz.unternehmen_id = $1::bigint
+              AND ($13::bigint IS NULL OR fz.abteilung_id = $13::bigint)
             RETURNING m.fahrzeug_id, 'Schaden ' || m.schadensart AS titel
         ), t AS (
             UPDATE public.tankvorgang m
@@ -87,6 +101,7 @@ public sealed class MeldungRepository
             FROM public.fahrzeug fz, bearbeiter
             WHERE $2 = 'Tankvorgang' AND m.tankvorgang_id = $3::bigint
               AND fz.fahrzeug_id = m.fahrzeug_id AND fz.unternehmen_id = $1::bigint
+              AND ($13::bigint IS NULL OR fz.abteilung_id = $13::bigint)
             RETURNING m.fahrzeug_id, 'Tankvorgang ' || m.kraftstoff AS titel
         ), m AS (
             SELECT * FROM s UNION ALL SELECT * FROM t
@@ -106,11 +121,12 @@ public sealed class MeldungRepository
 
     public async Task<MeldungenDaten> LadenAsync(DateOnly bis, CancellationToken cancellationToken = default)
     {
-        FirmenZugriff zugriff = await AuthService.FirmenZugriffPruefenAsync(Rolle, cancellationToken);
+        FirmenZugriff zugriff = await AuthService.FirmenZugriffPruefenAsync(_rolle, cancellationToken);
         string firma = Text(zugriff.UnternehmenId);
 
         var meldungenTask = _client.Value.QueryAsync(MeldungenQuery,
-            new string?[] { firma, bis.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) }, cancellationToken);
+            new string?[] { firma, bis.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Abteilungsgrenze(zugriff) },
+            cancellationToken);
         var bearbeiterTask = _client.Value.QueryAsync(BearbeiterQuery, new string?[] { firma }, cancellationToken);
         await Task.WhenAll(meldungenTask, bearbeiterTask);
 
@@ -157,7 +173,8 @@ public sealed class MeldungRepository
         if (e.Art == MeldungWerte.ArtTank && e.Liter is not (> 0 and <= 5000))
             throw new ArgumentException("Die Menge muss zwischen 0 und 5.000 Litern liegen.");
 
-        FirmenZugriff zugriff = await AuthService.FirmenZugriffPruefenAsync(Rolle, cancellationToken);
+        FirmenZugriff zugriff = await AuthService.FirmenZugriffPruefenAsync(_rolle, cancellationToken);
+        string? grenze = Abteilungsgrenze(zugriff);
         var parameter = new string?[]
         {
             Text(zugriff.UnternehmenId),                                                  // $1
@@ -171,7 +188,8 @@ public sealed class MeldungRepository
             fahrzeugStatus,                                                               // $9
             BenutzerSitzung.AktuellerBenutzer is { } benutzer ? Text(benutzer.Id) : null, // $10
             zugriff.AbteilungId is long abteilung ? Text(abteilung) : null,               // $11
-            zugriff.Rolle                                                                 // $12 Rolle (#222)
+            zugriff.Rolle,                                                                // $12 Rolle (#222)
+            grenze                                                                        // $13 Abteilungsgrenze (L03)
         };
 
         try
@@ -187,6 +205,20 @@ public sealed class MeldungRepository
             throw new ArgumentException("Die Datenbank lehnt einen der gewählten Werte ab (Bearbeitungsstatus oder " +
                                         "Fahrzeugstatus). Bitte einen anderen Wert wählen.", exception);
         }
+    }
+
+    /// <summary>
+    /// Abteilung, auf die Laden und Speichern begrenzt sind. Disponent: keine Grenze (null). Abteilungsleiter: seine
+    /// Abteilung; beim Admin-Zugang (Rolle null) keine Grenze. Ein Abteilungsleiter ohne Abteilung bekommt eine
+    /// <see cref="KeineAbteilungException"/> statt stillschweigend der ganzen Firma.
+    /// </summary>
+    private string? Abteilungsgrenze(FirmenZugriff zugriff)
+    {
+        if (_rolle != FirmenRolle.Abteilungsleiter || zugriff.Rolle is null)
+            return null;
+        return zugriff.AbteilungId is long abteilung
+            ? Text(abteilung)
+            : throw new KeineAbteilungException();
     }
 
     private static string Pflichttext(string? text, string feld, int maximaleLaenge)
@@ -207,4 +239,13 @@ public sealed class MeldungRepository
 
     private static string Required(string?[] row, int index) => row[index]
         ?? throw new InvalidOperationException("In einem Pflichtfeld der Datenbank fehlt ein Wert.");
+}
+
+/// <summary>Ein Abteilungsleiter ohne zugeordnete Abteilung öffnet L03. Die Meldung ist für die Oberfläche gedacht.</summary>
+public sealed class KeineAbteilungException : Exception
+{
+    public KeineAbteilungException()
+        : base("Ihrem Konto ist noch keine Abteilung zugeordnet. Bitte wenden Sie sich an Ihren Kundenadmin.")
+    {
+    }
 }

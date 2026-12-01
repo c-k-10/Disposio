@@ -16,6 +16,7 @@ namespace Disposio.Views
             "F04" => new F04Wartung(kontext),
             "F05" => new F05WartungFormular(kontext),
             "F06" => new F06Tankvorgaenge(kontext),
+            "F07" => new F07Fahrzeugdokumente(kontext),
             _ => null
         };
     }
