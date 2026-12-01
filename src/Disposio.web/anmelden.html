@@ -7,12 +7,13 @@
   <link rel="icon" href="assets/logo.png">
   <link rel="stylesheet" href="css/style.css">
 </head>
-<body>
+<body class="kundenportal">
+  <a class="sprunglink" href="#sendung-form">Zum Formular</a>
 
   <header class="kopf">
     <div class="container">
       <a class="marke" href="index.html"><img src="assets/logo.png" alt=""> Disposio</a>
-      <nav class="nav">
+      <nav class="nav" aria-label="Hauptnavigation">
         <a href="index.html">Start</a>
         <a href="index.html#funktionen">Funktionen</a>
         <a href="anmelden.html" aria-current="page">Sendung anmelden</a>
@@ -20,11 +21,39 @@
     </div>
   </header>
 
-  <main class="container">
-    <div class="seitenkopf">
-      <h1>Sendung anmelden</h1>
-      <p>Felder mit <span style="color: var(--error)">*</span> sind Pflichtfelder.</p>
-    </div>
+  <main id="inhalt">
+    <section class="portal-hero" aria-labelledby="portal-titel">
+      <div class="container">
+        <p class="oberzeile"><span class="markierung" aria-hidden="true"></span> Disposio / Kundenportal</p>
+        <h1 id="portal-titel">Gute Fahrt<br>beginnt <span>hier.</span></h1>
+        <div class="portal-einstieg">
+          <p>Ihre Sendung. Ihr Ziel. Ein klarer Weg.<br>Melden Sie Ihren Transport direkt bei Ihrer Spedition an.</p>
+          <a class="textlink" href="#sendung-form">Sendung anmelden <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="transport-linie" aria-hidden="true"><span>ABHOLUNG</span><i></i><span>LIEFERUNG</span></div>
+      </div>
+    </section>
+
+    <div class="container portal-layout">
+      <aside class="formular-weg" aria-label="Formularübersicht">
+        <p class="oberzeile">Ihr Transport</p>
+        <h2>Alles bereit<br>für den nächsten Schritt.</h2>
+        <nav aria-label="Formularabschnitte">
+          <a href="#spedition-abschnitt"><span>01</span> Spedition <b aria-hidden="true">↗</b></a>
+          <a href="#kontakt-abschnitt"><span>02</span> Ihre Daten <b aria-hidden="true">↗</b></a>
+          <a href="#abholung-abschnitt"><span>03</span> Abholung <b aria-hidden="true">↗</b></a>
+          <a href="#lieferung-abschnitt"><span>04</span> Lieferung <b aria-hidden="true">↗</b></a>
+          <a href="#ware-abschnitt"><span>05</span> Ware <b aria-hidden="true">↗</b></a>
+          <a href="#abschluss-abschnitt"><span>06</span> Abschicken <b aria-hidden="true">↗</b></a>
+        </nav>
+        <p class="weg-hinweis">Nach dem Absenden prüft Ihre Spedition die Anfrage und meldet sich bei Ihnen.</p>
+      </aside>
+      <div class="formular-inhalt">
+        <div class="seitenkopf">
+          <p class="oberzeile">Sendung anmelden</p>
+          <h2>Die Details machen den Weg.</h2>
+          <p>Felder mit <span class="pflicht">*</span> sind Pflichtfelder.</p>
+        </div>
 
     <div id="meldung" role="status" aria-live="polite"></div>
 
@@ -36,8 +65,9 @@
         <input id="website" name="website" tabindex="-1" autocomplete="off">
       </div>
 
-      <fieldset>
-        <legend>1. Spedition</legend>
+      <fieldset id="spedition-abschnitt">
+        <legend><span class="abschnitt-nummer">01</span> Spedition</legend>
+        <p class="abschnitt-hinweis">Wählen Sie Ihren Transportpartner.</p>
         <div class="raster">
           <div>
             <label for="spedition">An welche Spedition geht der Auftrag? <span class="pflicht">*</span></label>
@@ -49,8 +79,9 @@
         </div>
       </fieldset>
 
-      <fieldset>
-        <legend>2. Ihre Daten (Auftraggeber)</legend>
+      <fieldset id="kontakt-abschnitt">
+        <legend><span class="abschnitt-nummer">02</span> Ihre Daten</legend>
+        <p class="abschnitt-hinweis">So kann Ihre Spedition Sie erreichen.</p>
         <div class="raster">
           <div>
             <label for="firmenname">Firma <span class="pflicht">*</span></label>
@@ -80,8 +111,9 @@
         </div>
       </fieldset>
 
-      <fieldset>
-        <legend>3. Abholung</legend>
+      <fieldset id="abholung-abschnitt">
+        <legend><span class="abschnitt-nummer">03</span> Abholung</legend>
+        <p class="abschnitt-hinweis">Wo und wann beginnt der Transport?</p>
         <div class="raster raster-4">
           <div class="breit">
             <label for="abhol_adresse">Straße und Hausnummer <span class="pflicht">*</span></label>
@@ -105,7 +137,7 @@
           </div>
           <div>
             <label for="abhol_von">Zeitfenster <span class="pflicht">*</span></label>
-            <div style="display:flex; gap:6px;">
+            <div class="zeitfenster">
               <input id="abhol_von" name="abhol_von" type="time" required value="08:00" aria-label="Abholung von">
               <input id="abhol_bis" name="abhol_bis" type="time" required value="16:00" aria-label="Abholung bis">
             </div>
@@ -114,8 +146,9 @@
         </div>
       </fieldset>
 
-      <fieldset>
-        <legend>4. Lieferung</legend>
+      <fieldset id="lieferung-abschnitt">
+        <legend><span class="abschnitt-nummer">04</span> Lieferung</legend>
+        <p class="abschnitt-hinweis">Wohin dürfen wir liefern?</p>
         <div class="raster raster-4">
           <div class="breit">
             <label for="liefer_adresse">Straße und Hausnummer <span class="pflicht">*</span></label>
@@ -139,7 +172,7 @@
           </div>
           <div>
             <label for="liefer_von">Zeitfenster <span class="pflicht">*</span></label>
-            <div style="display:flex; gap:6px;">
+            <div class="zeitfenster">
               <input id="liefer_von" name="liefer_von" type="time" required value="08:00" aria-label="Lieferung von">
               <input id="liefer_bis" name="liefer_bis" type="time" required value="16:00" aria-label="Lieferung bis">
             </div>
@@ -151,8 +184,9 @@
         </div>
       </fieldset>
 
-      <fieldset>
-        <legend>5. Ware</legend>
+      <fieldset id="ware-abschnitt">
+        <legend><span class="abschnitt-nummer">05</span> Ihre Ware</legend>
+        <p class="abschnitt-hinweis">Was geht auf die Reise?</p>
         <!-- Auswahlwerte wie in der Desktop-App (Models/SendungFormular.cs → SendungWerte) -->
         <div class="raster raster-4">
           <div>
@@ -234,19 +268,22 @@
         </div>
       </fieldset>
 
-      <fieldset>
-        <legend>6. Abschicken</legend>
+      <fieldset id="abschluss-abschnitt">
+        <legend><span class="abschnitt-nummer">06</span> Bereit zum Absenden</legend>
+        <p class="abschnitt-hinweis">Ihre Angaben werden an die gewählte Spedition übermittelt.</p>
         <label class="checkbox">
           <input type="checkbox" id="datenschutz" name="datenschutz" required>
           <span>Ich bin einverstanden, dass meine Angaben zur Bearbeitung der Sendung gespeichert werden
           (<a href="#">Datenschutz</a>). <span class="pflicht">*</span></span>
         </label>
         <div class="fehlertext"></div>
-        <p style="margin-bottom:0;">
+        <p class="absenden-zeile">
           <button class="button" type="submit" id="absenden">Sendung anmelden</button>
         </p>
       </fieldset>
     </form>
+      </div>
+    </div>
   </main>
 
   <footer class="fuss">
