@@ -111,8 +111,19 @@ class Warteschlange {
     }
     eintraege.value = List.of(_liste);
     _timer ??= Timer.periodic(_takt, (_) => senden());
+    // Nur beim Abmelden ueber das Profil leeren. Bei automatischer Abmeldung (Token abgelaufen)
+    // bleibt alles liegen und wird nach dem naechsten Login desselben Fahrers gesendet.
     Sitzung.angemeldet.addListener(() {
-      if (Sitzung.angemeldet.value == false) _leeren();
+      final wert = Sitzung.angemeldet.value;
+      if (wert == false && Sitzung.manuellAbgemeldet) {
+        _leeren();
+      } else if (wert == true) {
+        if (Sitzung.kontoGewechselt) {
+          _leeren();
+        } else {
+          unawaited(senden());
+        }
+      }
     });
   }
 

@@ -104,7 +104,7 @@ class _ProfilSeiteState extends State<ProfilSeite> {
         ],
       ),
     );
-    if (ja == true) await Sitzung.abmelden();
+    if (ja == true) await Sitzung.abmelden(manuell: true);
   }
 
   void _meldung(String text) {

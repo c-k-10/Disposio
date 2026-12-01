@@ -386,7 +386,7 @@ class ApiClient {
           body: jsonEncode({'kennung': kennung, 'email': email, 'passwort': passwort, 'sprache': sprache}),
         ));
     final daten = _auswerten(antwort, abmeldenBei401: false) as Map<String, dynamic>;
-    await Sitzung.anmelden(daten['token'] as String);
+    await Sitzung.anmelden(daten['token'] as String, '${kennung.trim().toLowerCase()}|${email.trim().toLowerCase()}');
     return LoginErgebnis(daten);
   }
 
