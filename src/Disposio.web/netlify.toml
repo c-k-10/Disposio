@@ -1,0 +1,4 @@
+# Website ohne Build-Schritt. Der Passwortschutz liegt in netlify/edge-functions/passwort.js.
+[build]
+  publish = "."
+  edge_functions = "netlify/edge-functions"

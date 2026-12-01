@@ -29,3 +29,6 @@ testdaten_push*.sql
 # Desktop-App: gebaute MSIX-Pakete und Update-Dateien (tools/DesktopPaketBauen.ps1)
 AppPackages/
 BundleArtifacts/
+
+# Netlify-Werkzeug (lokale Zwischendateien)
+.netlify/
