@@ -18,6 +18,8 @@ namespace Disposio.Views
     // D15 „Meldungen bearbeiten“. Oben der Eingang (Tank- und Schadensmeldungen der Fahrer-App), unten die gewählte
     // Meldung zur Prüfung. Speichern ändert Meldung, Fahrzeugstatus und Aktionsprotokoll in einem Befehl
     // (MeldungRepository.SpeichernAsync). Fehlende oder falsche Angaben werden rot umrandet wie in D03.
+    // Dieselbe Ansicht ist auch L03 „Tankvorgang / Schaden prüfen“ des Abteilungsleiters: Dann prüft das Repository
+    // die Rolle Abteilungsleiter und zeigt und speichert nur Meldungen zu Fahrzeugen seiner Abteilung.
     public sealed partial class D15Meldungen : UserControl
     {
         private const string AlleStatus = "Alle";
@@ -25,7 +27,9 @@ namespace Disposio.Views
         private static readonly CultureInfo Deutsch = CultureInfo.GetCultureInfo("de-DE");
 
         private readonly FirmenAnsichtKontext _kontext;
-        private readonly MeldungRepository _repository = new();
+        private readonly MeldungRepository _repository;
+        // true = geöffnet als L03 (Abteilungsleiter, nur eigene Abteilung).
+        private readonly bool _alsAbteilung;
         private IReadOnlyList<Meldung> _meldungen = Array.Empty<Meldung>();
         private IReadOnlyList<Meldung> _gefiltert = Array.Empty<Meldung>();
         private IReadOnlyList<MeldungBearbeiter> _bearbeiter = Array.Empty<MeldungBearbeiter>();
@@ -45,8 +49,13 @@ namespace Disposio.Views
         {
             InitializeComponent();
             _kontext = kontext;
+            _alsAbteilung = kontext.Ansicht.Id == "L03";
+            _repository = new MeldungRepository(_alsAbteilung ? FirmenRolle.Abteilungsleiter : FirmenRolle.Disponent);
             if (kontext.Parameter is long schadenId)
                 _startSchluessel = $"{MeldungWerte.ArtSchaden}:{schadenId}";
+            // L01 übergibt den Schlüssel direkt („Schaden:12“ oder „Tankvorgang:7“), damit auch Tankbelege vorgewählt sind.
+            else if (kontext.Parameter is string schluessel)
+                _startSchluessel = schluessel;
 
             StatusFilter.Items.Add(AlleStatus);
             StatusFilter.Items.Add(NurOffene);
@@ -91,8 +100,16 @@ namespace Disposio.Views
                     return;
                 _meldungen = daten.Meldungen;
                 _bearbeiter = daten.Bearbeiter;
+                FilterAnzeigen();
+            }
+            catch (KeineAbteilungException fehler)
+            {
+                // L03 ohne Abteilung: nicht die ganze Firma zeigen, sondern klar sagen, warum die Liste leer ist (#219).
+                _meldungen = Array.Empty<Meldung>();
                 StatusText.Text = "";
                 FilterAnzeigen();
+                LeerText.Text = fehler.Message;
+                LeerText.Visibility = Visibility.Visible;
             }
             catch (OperationCanceledException) when (abbruch.IsCancellationRequested)
             {
@@ -143,9 +160,15 @@ namespace Disposio.Views
                 .ToList();
 
             int offen = _gefiltert.Count(m => m.IstOffen);
-            StatusText.Text = _gefiltert.Count == 0 ? "" : $"{_gefiltert.Count} Meldungen · {offen} offen";
+            // Als L03 steht immer dabei, dass nur die eigene Abteilung gezeigt wird.
+            string bereich = _alsAbteilung ? "Nur Fahrzeuge Ihrer Abteilung" : "";
+            StatusText.Text = _gefiltert.Count == 0
+                ? bereich
+                : (bereich.Length > 0 ? bereich + " · " : "") + $"{_gefiltert.Count} Meldungen · {offen} offen";
             LeerText.Text = _meldungen.Count == 0
-                ? "Keine Meldungen bis zu diesem Datum. Neue Tank- und Schadensmeldungen kommen aus der Fahrer-App."
+                ? (_alsAbteilung
+                    ? "Keine Meldungen zu Fahrzeugen Ihrer Abteilung bis zu diesem Datum. Neue Tank- und Schadensmeldungen kommen aus der Fahrer-App."
+                    : "Keine Meldungen bis zu diesem Datum. Neue Tank- und Schadensmeldungen kommen aus der Fahrer-App.")
                 : "Keine Meldung passt zu Suche und Status.";
             LeerText.Visibility = _gefiltert.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 

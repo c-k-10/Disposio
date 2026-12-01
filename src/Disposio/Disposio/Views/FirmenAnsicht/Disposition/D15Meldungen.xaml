@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- D15 „Meldungen bearbeiten“: Tank- und Schadensmeldungen der Fahrer-App sichten (Eingang), fachlich prüfen
      (Status, Zuständig, Betrag/Menge, Notiz) und den Fahrzeugstatus nach der Prüfung setzen. Foto bzw. Tankbeleg
-     kommen aus public.dokument (Cloudinary). Startwert: optional die Id einer Schadensmeldung (aus D01). -->
+     kommen aus public.dokument (Cloudinary). Startwert: optional die Id einer Schadensmeldung (aus D01) oder ein
+     Schlüssel „Art:Id“ (aus L01). Dieselbe Ansicht dient als L03 des Abteilungsleiters (nur eigene Abteilung). -->
 <UserControl
     x:Class="Disposio.Views.D15Meldungen"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"

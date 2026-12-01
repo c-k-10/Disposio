@@ -116,17 +116,18 @@ public sealed class FahrzeugRepository : IFahrzeugRepository
                 FROM abteilung a
                 RETURNING *
             ), protokoll AS (
-                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id)
+                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id, rolle)
                 SELECT CASE WHEN $19::bigint IS NULL THEN 'Entwicklungsansicht' ELSE 'Benutzer' END,
                        'Fahrzeug angelegt', 'Gespeichert', 'Kennzeichen ' || g.kennzeichen,
-                       g.unternehmen_id, g.abteilung_id, $19::bigint
+                       g.unternehmen_id, g.abteilung_id, $19::bigint, $20::varchar
                 FROM gespeichert g
             )
             SELECT {Spalten} FROM gespeichert f
             """;
 
         // Keine Zeile: Die gewählte Abteilung gehört nicht (mehr) zu dieser Firma.
-        return await SpeichernAsync(query, EntwurfParameter(eingaben, zugriff),
+        var parameters = new List<string?>(EntwurfParameter(eingaben, zugriff)) { zugriff.Rolle };  // $20 Rolle (#222)
+        return await SpeichernAsync(query, parameters.ToArray(),
             "Die gewählte Abteilung gibt es nicht mehr. Bitte laden Sie das Formular neu.", cancellationToken);
     }
 
@@ -153,17 +154,17 @@ public sealed class FahrzeugRepository : IFahrzeugRepository
                 WHERE f.fahrzeug_id = v.fahrzeug_id
                 RETURNING f.*
             ), protokoll AS (
-                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id)
+                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id, rolle)
                 SELECT CASE WHEN $19::bigint IS NULL THEN 'Entwicklungsansicht' ELSE 'Benutzer' END,
                        'Fahrzeug geändert', 'Gespeichert',
                        CASE WHEN v.kennzeichen = g.kennzeichen THEN 'Kennzeichen ' || g.kennzeichen
                             ELSE 'Kennzeichen ' || v.kennzeichen || ' → ' || g.kennzeichen END,
-                       g.unternehmen_id, g.abteilung_id, $19::bigint
+                       g.unternehmen_id, g.abteilung_id, $19::bigint, $21::varchar
                 FROM geaendert g JOIN vorher v ON v.fahrzeug_id = g.fahrzeug_id
             )
             SELECT {Spalten} FROM geaendert f
             """;
-        var parameters = new List<string?>(EntwurfParameter(eingaben, zugriff)) { Text(fahrzeugId) };
+        var parameters = new List<string?>(EntwurfParameter(eingaben, zugriff)) { Text(fahrzeugId), zugriff.Rolle };
 
         // Keine Zeile: Das Fahrzeug oder die Abteilung gehört nicht (mehr) zu dieser Firma.
         return await SpeichernAsync(query, parameters.ToArray(),
@@ -187,16 +188,16 @@ public sealed class FahrzeugRepository : IFahrzeugRepository
                 WHERE fahrzeug_id = $1::bigint AND unternehmen_id = $2::bigint AND aktiv <> $3::boolean
                 RETURNING fahrzeug_id, kennzeichen, unternehmen_id, abteilung_id
             ), protokoll AS (
-                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id)
+                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id, rolle)
                 SELECT CASE WHEN $4::bigint IS NULL THEN 'Entwicklungsansicht' ELSE 'Benutzer' END,
                        CASE WHEN $3::boolean THEN 'Fahrzeug aktiviert' ELSE 'Fahrzeug inaktiv gesetzt' END,
-                       'Gespeichert', 'Kennzeichen ' || g.kennzeichen, g.unternehmen_id, g.abteilung_id, $4::bigint
+                       'Gespeichert', 'Kennzeichen ' || g.kennzeichen, g.unternehmen_id, g.abteilung_id, $4::bigint, $5::varchar
                 FROM geaendert g
             )
             SELECT fahrzeug_id FROM geaendert
             """;
         var rows = await _client.Value.QueryAsync(query,
-            new string?[] { Text(fahrzeugId), Text(zugriff.UnternehmenId), aktiv ? "true" : "false", BenutzerId() },
+            new string?[] { Text(fahrzeugId), Text(zugriff.UnternehmenId), aktiv ? "true" : "false", BenutzerId(), zugriff.Rolle },
             cancellationToken);
         return rows.Count == 1;
     }

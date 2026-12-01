@@ -52,14 +52,14 @@ public sealed class AbteilungRepository
                 VALUES ($2, $1::bigint, true)
                 RETURNING abteilung_id, bezeichnung, unternehmen_id
             ), protokoll AS (
-                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id)
+                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id, rolle)
                 SELECT CASE WHEN $3::bigint IS NULL THEN 'Entwicklungsansicht' ELSE 'Benutzer' END,
-                       'Abteilung angelegt', 'Gespeichert', 'Abteilung ' || n.bezeichnung, n.unternehmen_id, n.abteilung_id, $3::bigint
+                       'Abteilung angelegt', 'Gespeichert', 'Abteilung ' || n.bezeichnung, n.unternehmen_id, n.abteilung_id, $3::bigint, $4::varchar
                 FROM neu n
             )
             SELECT abteilung_id FROM neu
             """;
-        await AusfuehrenAsync(query, new[] { Text(zugriff.UnternehmenId), name, Konto() }, cancellationToken);
+        await AusfuehrenAsync(query, new[] { Text(zugriff.UnternehmenId), name, Konto(), zugriff.Rolle }, cancellationToken);
     }
 
     /// <exception cref="AbteilungVergebenException">Den Namen gibt es in der Firma schon.</exception>
@@ -75,15 +75,15 @@ public sealed class AbteilungRepository
                 WHERE abteilung_id = $2::bigint AND unternehmen_id = $1::bigint
                 RETURNING abteilung_id, unternehmen_id
             ), protokoll AS (
-                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id)
+                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id, rolle)
                 SELECT CASE WHEN $4::bigint IS NULL THEN 'Entwicklungsansicht' ELSE 'Benutzer' END,
                        'Abteilung umbenannt', 'Gespeichert', (SELECT bezeichnung FROM alt) || ' → ' || $3,
-                       g.unternehmen_id, g.abteilung_id, $4::bigint
+                       g.unternehmen_id, g.abteilung_id, $4::bigint, $5::varchar
                 FROM geaendert g
             )
             SELECT abteilung_id FROM geaendert
             """;
-        await AusfuehrenAsync(query, new[] { Text(zugriff.UnternehmenId), Text(id), name, Konto() }, cancellationToken);
+        await AusfuehrenAsync(query, new[] { Text(zugriff.UnternehmenId), Text(id), name, Konto(), zugriff.Rolle }, cancellationToken);
     }
 
     /// <summary>
@@ -102,16 +102,16 @@ public sealed class AbteilungRepository
                                                 AND x.abteilung_id <> $2::bigint))
                 RETURNING a.abteilung_id, a.bezeichnung, a.unternehmen_id
             ), protokoll AS (
-                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id)
+                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id, rolle)
                 SELECT CASE WHEN $4::bigint IS NULL THEN 'Entwicklungsansicht' ELSE 'Benutzer' END,
                        CASE WHEN $3::boolean THEN 'Abteilung aktiviert' ELSE 'Abteilung deaktiviert' END,
-                       'Gespeichert', 'Abteilung ' || g.bezeichnung, g.unternehmen_id, g.abteilung_id, $4::bigint
+                       'Gespeichert', 'Abteilung ' || g.bezeichnung, g.unternehmen_id, g.abteilung_id, $4::bigint, $5::varchar
                 FROM geaendert g
             )
             SELECT abteilung_id FROM geaendert
             """;
         var rows = await AbfragenAsync(query,
-            new[] { Text(zugriff.UnternehmenId), Text(id), aktiv ? "true" : "false", Konto() }, cancellationToken);
+            new[] { Text(zugriff.UnternehmenId), Text(id), aktiv ? "true" : "false", Konto(), zugriff.Rolle }, cancellationToken);
         if (rows.Count != 1)
             throw new ArgumentException(aktiv
                 ? "Die Abteilung gibt es nicht mehr. Bitte laden Sie die Liste neu."
