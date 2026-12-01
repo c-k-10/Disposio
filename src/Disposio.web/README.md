@@ -42,3 +42,23 @@ Solange `sendungApiUrl` leer ist, läuft das Formular im **Demo-Modus**: Es wird
 die Daten erscheinen in der Browser-Konsole (F12).
 
 In diesen Ordner gehören **keine Geheimnisse** (Passwörter, Datenbank-Zugangsdaten) – jeder Besucher kann alles lesen.
+
+## Gestaltung und Prüfung
+
+Die Website verwendet die Farben und 4-px-Radien aus `Themes/FirmenStil.xaml`
+(Anthrazit `#12161C`, Flächen `#1B2129`, Eisblau `#A9C4E4`).
+Die Kundenanmeldung kombiniert einen großzügigen Einstieg mit sechs direkt
+anspringbaren Formularabschnitten. Auf kleinen Displays steht die Navigation
+über dem Formular; auf großen bleibt sie seitlich sichtbar.
+
+Keine neuen Bibliotheken oder externen Schriftarten. Die Formularfelder,
+Validierungsregeln, JSON-Nutzdaten und API-Konfiguration bleiben unverändert.
+Tastaturfokus, Sprunglinks und reduzierte Bewegung werden berücksichtigt.
+
+Geprüft am 17.11.2026 in Chrome: beide Seiten bei 320, 390, 768, 1024 und
+1440 Pixel Breite, Formular-Vorauswahl, Pflichtfeldfehler und Fehlerfokus,
+Kühlgut, Zeitfenster, simuliertes Absenden mit Auftragsnummer und Reset,
+Server-/Netzwerkfehler und leere Speditionsliste. API-Anfragen wurden im Test
+abgefangen; es wurden keine echten Sendungen angelegt. Desktop- und
+Mobilansicht zusätzlich visuell geprüft. Safari/Firefox und der echte
+Serverversand wurden nicht geprüft.
