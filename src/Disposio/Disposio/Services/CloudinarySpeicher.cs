@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -66,6 +67,64 @@ internal static class CloudinarySpeicher
     }
 
     /// <summary>
+    /// Löscht eine hochgeladene Datei wieder (beim Entfernen eines Dokuments). Nur Adressen aus diesem Speicher;
+    /// alles andere wird ignoriert. Wirft bei Fehlern nicht – die Zuordnung in der Datenbank ist dann schon weg,
+    /// eine übrig gebliebene Datei bei Cloudinary schadet nicht.
+    /// </summary>
+    public static async Task LoeschenAsync(string url, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var zugang = Lesen();
+            if (zugang is null)
+                return;
+            var (schluessel, geheimnis, cloud) = zugang.Value;
+            string? publicId = PublicIdVon(url, cloud);
+            if (publicId is null)
+                return;
+            string zeit = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+            string zuSignieren = $"public_id={publicId}&timestamp={zeit}{geheimnis}";
+            string signatur = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(zuSignieren))).ToLowerInvariant();
+
+            using var formular = new MultipartFormDataContent
+            {
+                { new StringContent(publicId), "public_id" },
+                { new StringContent(schluessel), "api_key" },
+                { new StringContent(zeit), "timestamp" },
+                { new StringContent(signatur), "signature" }
+            };
+            using var antwort = await Http.PostAsync(
+                $"https://api.cloudinary.com/v1_1/{Uri.EscapeDataString(cloud)}/image/destroy", formular, cancellationToken);
+        }
+        catch (Exception)
+        {
+            // Absichtlich still: siehe Beschreibung.
+        }
+    }
+
+    // https://res.cloudinary.com/<cloud>/image/upload/v1712345678/disposio/6/lieferschein/<guid>.pdf
+    //   -> disposio/6/lieferschein/<guid>   (nur Dateien aus unserem Ordner „disposio/“)
+    private static string? PublicIdVon(string url, string cloud)
+    {
+        string marke = $"res.cloudinary.com/{cloud}/image/upload/";
+        int stelle = url.IndexOf(marke, StringComparison.OrdinalIgnoreCase);
+        if (stelle < 0)
+            return null;
+        string rest = url[(stelle + marke.Length)..];
+        int frage = rest.IndexOfAny(new[] { '?', '#' });
+        if (frage >= 0)
+            rest = rest[..frage];
+        // Versionsangabe „v123/“ überspringen
+        int strich = rest.IndexOf('/');
+        if (strich > 1 && rest[0] == 'v' && rest[1..strich].All(char.IsDigit))
+            rest = rest[(strich + 1)..];
+        int punkt = rest.LastIndexOf('.');
+        if (punkt > rest.LastIndexOf('/'))
+            rest = rest[..punkt];
+        return rest.StartsWith("disposio/", StringComparison.Ordinal) ? Uri.UnescapeDataString(rest) : null;
+    }
+
+    /// <summary>
     /// Adresse für die Vorschau in der App: Bilder verkleinert, PDF als Bild der ersten Seite (Cloudinary rechnet
     /// das um, wenn man die Endung auf .jpg ändert). Andere Adressen unverändert.
     /// </summary>
@@ -82,6 +141,48 @@ internal static class CloudinarySpeicher
         return pdf && neu.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? neu[..^4] + ".jpg" : neu;
     }
 
+    /// <summary>
+    /// Lädt eine Datei (Original oder Vorschau) für die Anzeige oder zum Speichern. Fehler kommen als
+    /// <see cref="DokumentAbrufException"/> mit verständlichem Text. Wichtigster Fall: Cloudinary liefert bei
+    /// kostenlosen Konten PDF-Originale nicht aus (HTTP 401, Kopfzeile x-cld-error „… untrusted“), bis im
+    /// Cloudinary-Dashboard unter Settings → Security „Allow delivery of PDF and ZIP files“ aktiviert ist.
+    /// </summary>
+    /// <exception cref="DokumentAbrufException">Mit einem Text für die Anzeige.</exception>
+    public static async Task<byte[]> DateiLadenAsync(string url, CancellationToken cancellationToken = default)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? adresse)
+            || (adresse.Scheme != Uri.UriSchemeHttps && adresse.Scheme != Uri.UriSchemeHttp))
+            throw new DokumentAbrufException("Für dieses Dokument ist keine gültige Adresse gespeichert.");
+
+        HttpResponseMessage antwort;
+        try
+        {
+            antwort = await Http.GetAsync(adresse, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        }
+        catch (Exception fehler) when (fehler is HttpRequestException or TaskCanceledException)
+        {
+            throw new DokumentAbrufException("Die Datei konnte nicht geladen werden. Bitte prüfen Sie die Internetverbindung.");
+        }
+
+        using (antwort)
+        {
+            if (antwort.IsSuccessStatusCode)
+                return await antwort.Content.ReadAsByteArrayAsync(cancellationToken);
+
+            int code = (int)antwort.StatusCode;
+            string grund = antwort.Headers.TryGetValues("x-cld-error", out var werte) ? string.Join(" ", werte) : "";
+            bool pdf = adresse.AbsolutePath.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
+            if (code == 401 && (pdf || grund.Contains("untrusted", StringComparison.OrdinalIgnoreCase)))
+                throw new DokumentAbrufException(
+                    "Cloudinary gibt PDF-Dateien noch nicht heraus (Schutz bei kostenlosen Konten). Einmalig im " +
+                    "Cloudinary-Dashboard unter Settings → Security „Allow delivery of PDF and ZIP files“ aktivieren und speichern.");
+            if (code == 404)
+                throw new DokumentAbrufException("Die Datei ist im Dokumentenspeicher nicht (mehr) vorhanden.");
+            throw new DokumentAbrufException(
+                $"Der Dokumentenspeicher hat die Datei nicht geliefert ({code}{(grund.Length > 0 ? ": " + grund : "")}).");
+        }
+    }
+
     private static (string Schluessel, string Geheimnis, string Cloud)? Lesen()
     {
         string? url = Environment.GetEnvironmentVariable(UmgebungsVariable);
@@ -92,4 +193,10 @@ internal static class CloudinarySpeicher
             return null;
         return (Uri.UnescapeDataString(teile[0]), Uri.UnescapeDataString(teile[1]), uri.Host);
     }
+}
+
+/// <summary>Eine Datei konnte nicht geladen werden. <see cref="Exception.Message"/> ist für die Anzeige gedacht.</summary>
+public sealed class DokumentAbrufException : Exception
+{
+    public DokumentAbrufException(string meldung) : base(meldung) { }
 }
