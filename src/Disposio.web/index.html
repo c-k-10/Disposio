@@ -9,11 +9,12 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
+  <a class="sprunglink" href="#inhalt">Zum Inhalt</a>
 
   <header class="kopf">
     <div class="container">
       <a class="marke" href="index.html"><img src="assets/logo.png" alt=""> Disposio</a>
-      <nav class="nav">
+      <nav class="nav" aria-label="Hauptnavigation">
         <a href="index.html" aria-current="page">Start</a>
         <a href="#funktionen">Funktionen</a>
         <a href="anmelden.html">Sendung anmelden</a>
@@ -21,11 +22,12 @@
     </div>
   </header>
 
-  <main>
+  <main id="inhalt">
     <section class="hero">
       <div class="container">
         <div>
-          <h1>Disposition für kleine Speditionen – einfach und übersichtlich.</h1>
+          <p class="oberzeile"><span class="markierung" aria-hidden="true"></span> Für kleine Speditionen. Für große Pläne.</p>
+          <h1>Alles im Blick.<br>Alles <span>in Bewegung.</span></h1>
           <p>Disposio bringt Disponenten und Fahrer in einem System zusammen:
              Touren planen, Fahrerstatus live sehen und ohne Sprachbarriere miteinander schreiben.</p>
           <div class="aktionen">
@@ -34,35 +36,53 @@
           </div>
           <p class="hinweis-klein" id="download-info">Windows 10 / 11 · 64 Bit</p>
         </div>
-        <img src="assets/logo.png" alt="Maskottchen von Disposio">
+        <div class="tour-visual" aria-label="Von der Planung über die Fahrt bis zur Ankunft: verbunden in Disposio">
+          <div class="visual-kopf"><span>DISPOSIO</span><span>Ein System. Jeder Schritt.</span></div>
+          <svg class="routenbild" viewBox="0 0 420 370" fill="none" aria-hidden="true">
+            <path class="route-neben" d="M-40 100H95Q160 100 160 165V410M240 -20V65Q240 130 305 130H460M-30 285H265Q330 285 330 350V400"/>
+            <path class="route-band" d="M70 45V120Q70 185 135 185H255Q320 185 320 250V325"/>
+            <path class="route-mitte" d="M70 45V120Q70 185 135 185H255Q320 185 320 250V325"/>
+            <circle cx="70" cy="45" r="7"/><circle cx="320" cy="325" r="7"/>
+          </svg>
+          <div class="routen-label route-start"><span class="oberzeile">01 / PLANEN</span><strong>Ein klarer Start.</strong></div>
+          <div class="routen-label route-ziel"><span class="oberzeile">02 / VERBINDEN</span><strong>Gemeinsam ans Ziel.</strong></div>
+          <div class="visual-fuss"><span class="markierung" aria-hidden="true"></span> Disposition &amp; Fahrer. Immer verbunden.</div>
+        </div>
       </div>
     </section>
 
     <section class="abschnitt" id="funktionen">
       <div class="container">
-        <h2>Was Disposio kann</h2>
+        <p class="oberzeile">Weniger Umwege. Mehr Überblick.</p>
+        <h2>Ihre Disposition.<br>In einem System.</h2>
         <div class="karten">
           <div class="karte">
+            <span class="karten-nummer">01</span>
             <h3>Touren planen</h3>
             <p>Sendungen erfassen, zu Touren bündeln und Fahrern zuweisen.</p>
           </div>
           <div class="karte">
+            <span class="karten-nummer">02</span>
             <h3>Live-Karte</h3>
             <p>Sehen, wo die Fahrzeuge gerade sind – Ortung nur während einer aktiven Tour.</p>
           </div>
           <div class="karte">
+            <span class="karten-nummer">03</span>
             <h3>Chat mit Übersetzung</h3>
             <p>Nachrichten werden automatisch übersetzt: Deutsch, Englisch und Polnisch.</p>
           </div>
           <div class="karte">
+            <span class="karten-nummer">04</span>
             <h3>Winston, der Co-Disponent</h3>
             <p>Erkennt Verspätungen und schlägt passende Nachrichten vor. Gesendet wird nur nach Freigabe.</p>
           </div>
           <div class="karte">
+            <span class="karten-nummer">05</span>
             <h3>Sendungen online anmelden</h3>
             <p>Eure Kunden melden Sendungen über ein Formular an – sie landen direkt in der Disposition.</p>
           </div>
           <div class="karte">
+            <span class="karten-nummer">06</span>
             <h3>Gemacht für kleine Firmen</h3>
             <p>Für Speditionen mit 2–20 Lkw und 1–3 Disponenten. Ohne unnötigen Ballast.</p>
           </div>
@@ -70,10 +90,11 @@
       </div>
     </section>
 
-    <section class="abschnitt">
+    <section class="abschnitt kunden-einstieg">
       <div class="container">
-        <h2>Sie möchten eine Sendung aufgeben?</h2>
-        <p style="color: var(--muted); max-width: 640px;">
+        <p class="oberzeile">Für Kunden unserer Speditionen</p>
+        <h2>Ihr nächster Transport.<br>Beginnt mit einem Klick.</h2>
+        <p class="einleitung">
           Wenn Ihre Spedition mit Disposio arbeitet, können Sie Ihre Sendung direkt online anmelden.
           Den passenden Link bekommen Sie von Ihrer Spedition.
         </p>

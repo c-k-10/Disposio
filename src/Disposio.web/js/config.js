@@ -1,10 +1,9 @@
 // Einstellungen der Webseite. Hier stehen KEINE Geheimnisse (keine Passwörter, keine Datenbank-Zugangsdaten),
 // denn alles in diesem Ordner kann jeder Besucher im Browser lesen.
 const DISPOSIO_CONFIG = {
-  // Link zum Installer, z. B. aus GitHub Releases:
-  // "https://github.com/<team>/<repo>/releases/latest/download/Disposio-Setup.exe"
+  // Download-Seite mit Zertifikat, App und Anleitung (tools/Downloadseite.html).
   // Leer = Download noch nicht verfügbar.
-  downloadUrl: "",
+  downloadUrl: "https://disposio-download.netlify.app/",
 
   // Adresse der Neon Function, die neue Sendungen annimmt (neon-function/functions/sendung.ts).
   // Leer = Demo-Modus: Das Formular schickt nichts ab, sondern zeigt nur an, was gesendet würde.
