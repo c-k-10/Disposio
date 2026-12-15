@@ -69,6 +69,13 @@ namespace Disposio.Views
                 _kontext.Oeffnen("F07", zeile.Id);
         }
 
+        // F09 bekommt die Fahrzeug-Id als Startwert und zeigt dessen Historie (behobene Schäden, #190).
+        private void Historie_Click(object sender, RoutedEventArgs e)
+        {
+            if (!_schaltet && sender is Button { DataContext: FahrzeugZeile zeile })
+                _kontext.Oeffnen("F09", zeile.Id);
+        }
+
         private void InaktiveUmschalten_Click(object sender, RoutedEventArgs e)
         {
             _inaktiveAnzeigen = !_inaktiveAnzeigen;
@@ -276,6 +283,7 @@ namespace Disposio.Views
             BearbeitenBeschreibung = $"Fahrzeug {fahrzeug.Kennzeichen} bearbeiten";
             TankvorgaengeBeschreibung = $"Tankvorgänge von Fahrzeug {fahrzeug.Kennzeichen} anzeigen";
             DokumenteBeschreibung = $"Dokumente von Fahrzeug {fahrzeug.Kennzeichen} anzeigen";
+            HistorieBeschreibung = $"Historie von Fahrzeug {fahrzeug.Kennzeichen} anzeigen";
             AktivUmschaltenBeschreibung = fahrzeug.Aktiv
                 ? $"Fahrzeug {fahrzeug.Kennzeichen} inaktiv setzen"
                 : $"Fahrzeug {fahrzeug.Kennzeichen} aktivieren";
@@ -309,6 +317,7 @@ namespace Disposio.Views
         public string BearbeitenBeschreibung { get; }
         public string TankvorgaengeBeschreibung { get; }
         public string DokumenteBeschreibung { get; }
+        public string HistorieBeschreibung { get; }
         public string AktivUmschaltenBeschreibung { get; }
         public string Fahrer { get; }
         public Visibility FahrerSichtbarkeit { get; }
