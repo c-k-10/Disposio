@@ -18,6 +18,7 @@ namespace Disposio.Views
     // Kennzahlen beziehen sich immer auf die offenen Schäden. Nicht fahrbereite Fahrzeuge stehen oben.
     // Datenstand (#218) und Ausfälle (#219) wie in den Ansichten des Abteilungsleiters.
     // #188: „Status ändern“ öffnet einen ContentDialog (Status + optionale Notiz) und speichert mit Protokolleintrag.
+    // #189: Aus F01 kommt ein Kennzeichen als Startwert; es steht dann schon im Suchfeld.
     public sealed partial class F08Schaeden : UserControl
     {
         private const string AlleOffenen = "Alle offenen";
@@ -39,6 +40,8 @@ namespace Disposio.Views
             InitializeComponent();
             _kontext = kontext;
             StatusFilterFuellen();
+            if (kontext.Parameter is string kennzeichen)
+                SuchBox.Text = kennzeichen;
 
             Loaded += async (_, _) => await LadenAsync();
             Unloaded += (_, _) => _laden?.Cancel();

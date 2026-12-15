@@ -20,6 +20,7 @@ namespace Disposio.Views
         private readonly IFahrzeugRepository _repository = new FahrzeugRepository();
         private readonly IFahrerzuordnungRepository _zuordnungen = new FahrerzuordnungRepository();
         private readonly IWartungRepository _wartungen = new WartungRepository();
+        private readonly SchadenRepository _schaeden = new();
         private CancellationTokenSource? _laden;
         private bool _laedt;
         // Läuft gerade „Inaktiv setzen“ oder „Aktivieren“? Dann zählt kein weiterer Klick.
@@ -33,6 +34,11 @@ namespace Disposio.Views
         private IReadOnlyDictionary<long, string> _fahrerJeFahrzeug = new Dictionary<long, string>();
         private IReadOnlyList<Wartungstermin> _termine = Array.Empty<Wartungstermin>();
         private bool _zusatzGeladen;
+        // #189: offene Schäden je Fahrzeug aus demselben Repository wie F08, damit beide Ansichten gleich zählen.
+        // Fehlen sie, zeigt F01 „–“ statt „Keine“.
+        private IReadOnlyDictionary<long, List<Schaden>> _offeneSchaeden = new Dictionary<long, List<Schaden>>();
+        private bool _schaedenGeladen;
+        private bool _schaedenGekuerzt;
 
         public F01Fuhrpark(FirmenAnsichtKontext kontext)
         {
@@ -51,30 +57,45 @@ namespace Disposio.Views
         // F02 bekommt die Fahrzeug-Id als Startwert und öffnet sich dann zum Bearbeiten.
         private void Bearbeiten_Click(object sender, RoutedEventArgs e)
         {
-            if (!_schaltet && sender is Button { DataContext: FahrzeugZeile zeile })
+            if (!_schaltet && ZeileVon(sender) is FahrzeugZeile zeile)
                 _kontext.Oeffnen("F02", zeile.Id);
         }
 
         // F06 bekommt die Fahrzeug-Id als Startwert und zeigt dessen Tankvorgänge.
         private void Tankvorgaenge_Click(object sender, RoutedEventArgs e)
         {
-            if (!_schaltet && sender is Button { DataContext: FahrzeugZeile zeile })
+            if (!_schaltet && ZeileVon(sender) is FahrzeugZeile zeile)
                 _kontext.Oeffnen("F06", zeile.Id);
         }
 
         // F07 bekommt die Fahrzeug-Id als Startwert und zeigt dessen Dokumente (#191).
         private void Dokumente_Click(object sender, RoutedEventArgs e)
         {
-            if (!_schaltet && sender is Button { DataContext: FahrzeugZeile zeile })
+            if (!_schaltet && ZeileVon(sender) is FahrzeugZeile zeile)
                 _kontext.Oeffnen("F07", zeile.Id);
         }
 
         // F09 bekommt die Fahrzeug-Id als Startwert und zeigt dessen Historie (behobene Schäden, #190).
         private void Historie_Click(object sender, RoutedEventArgs e)
         {
-            if (!_schaltet && sender is Button { DataContext: FahrzeugZeile zeile })
+            if (!_schaltet && ZeileVon(sender) is FahrzeugZeile zeile)
                 _kontext.Oeffnen("F09", zeile.Id);
         }
+
+        // #189: F08 bekommt das Kennzeichen als Startwert und zeigt die offenen Schäden dieses Fahrzeugs.
+        private void Schaeden_Click(object sender, RoutedEventArgs e)
+        {
+            if (!_schaltet && ZeileVon(sender) is FahrzeugZeile zeile)
+                _kontext.Oeffnen("F08", zeile.Kennzeichen);
+        }
+
+        // Knöpfe in der Zeile erben die Zeile als DataContext, Einträge im Menü „Mehr“ tragen sie im Tag.
+        private static FahrzeugZeile? ZeileVon(object sender) => sender switch
+        {
+            FrameworkElement { Tag: FahrzeugZeile zeile } => zeile,
+            FrameworkElement { DataContext: FahrzeugZeile zeile } => zeile,
+            _ => null
+        };
 
         private void InaktiveUmschalten_Click(object sender, RoutedEventArgs e)
         {
@@ -85,7 +106,7 @@ namespace Disposio.Views
 
         private async void AktivUmschalten_Click(object sender, RoutedEventArgs e)
         {
-            if (_laedt || _schaltet || XamlRoot is null || sender is not Button { DataContext: FahrzeugZeile zeile })
+            if (_laedt || _schaltet || XamlRoot is null || ZeileVon(sender) is not FahrzeugZeile zeile)
                 return;
 
             // Schon vor dem Dialog sperren: Ein Doppelklick darf keinen zweiten Dialog öffnen.
@@ -162,13 +183,16 @@ namespace Disposio.Views
             {
                 IReadOnlyList<Fahrzeug> fahrzeuge = await _repository.LadenAsync(abbruch.Token);
                 _zusatzGeladen = await ZusatzLadenAsync(abbruch.Token);
+                _schaedenGeladen = await SchaedenLadenAsync(abbruch.Token);
                 if (abbruch.IsCancellationRequested)
                     return;
 
                 _fahrzeuge = fahrzeuge;
                 Anzeigen();
                 StatusText.Text = (_meldung ?? Zusammenfassung()) +
-                    (_zusatzGeladen ? "" : " Fahrer und Wartungsstatus konnten nicht geladen werden.");
+                    (_zusatzGeladen ? "" : " Fahrer und Wartungsstatus konnten nicht geladen werden.") +
+                    (!_schaedenGeladen ? " Offene Schäden konnten nicht geladen werden."
+                        : _schaedenGekuerzt ? $" Es gibt mehr als {SchadenRepository.MaximaleAnzahl} offene Schäden, die Zahlen sind deshalb unvollständig." : "");
                 _meldung = null;
             }
             catch (OperationCanceledException) when (abbruch.IsCancellationRequested)
@@ -219,6 +243,30 @@ namespace Disposio.Views
             }
         }
 
+        // #189: offene Schäden (wie F08: Status nicht erledigt) nach Fahrzeug gruppiert. Ein Fehler hier soll die
+        // Fahrzeugliste nicht verhindern, deshalb false statt Ausnahme. Entzogene Rechte beenden aber die Sitzung.
+        private async Task<bool> SchaedenLadenAsync(CancellationToken abbruch)
+        {
+            try
+            {
+                SchadenListe liste = await _schaeden.LadenAsync(mitErledigten: false, abbruch);
+                _offeneSchaeden = liste.Schaeden
+                    .Where(schaden => schaden.IstOffen)
+                    .GroupBy(schaden => schaden.FahrzeugId)
+                    .ToDictionary(gruppe => gruppe.Key, gruppe => gruppe.ToList());
+                _schaedenGekuerzt = liste.Gekuerzt;
+                return true;
+            }
+            catch (Exception exception) when (exception is not UnauthorizedAccessException &&
+                !(exception is OperationCanceledException && abbruch.IsCancellationRequested))
+            {
+                // Auch SchadenMigrationFehltException (Migration 022 fehlt) landet hier: F08 erklärt das ausführlich.
+                _offeneSchaeden = new Dictionary<long, List<Schaden>>();
+                _schaedenGekuerzt = false;
+                return false;
+            }
+        }
+
         // Zeigt die geladenen Fahrzeuge an. Inaktive nur, wenn „Inaktive anzeigen“ gewählt ist.
         private void Anzeigen()
         {
@@ -233,7 +281,8 @@ namespace Disposio.Views
                     _fahrerJeFahrzeug.TryGetValue(fahrzeug.Id, out string? fahrer) ? fahrer : null,
                     WartungsRegeln.DringendsterTermin(_termine.Where(termin => termin.FahrzeugId == fahrzeug.Id), heute),
                     heute,
-                    _zusatzGeladen))
+                    _zusatzGeladen,
+                    OffeneSchaedenVon(fahrzeug.Id)))
                 .ToList();
 
             InaktiveButton.Visibility = inaktive > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -243,6 +292,14 @@ namespace Disposio.Views
                 ? "Noch keine Fahrzeuge angelegt. Legen Sie das erste Fahrzeug mit „+ Fahrzeug anlegen“ an."
                 : "Alle Fahrzeuge sind inaktiv. Mit „Inaktive anzeigen“ sehen Sie sie wieder.";
             LeerText.Visibility = sichtbar.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        // #189: null = Schäden nicht geladen, leere Liste = keine offenen Schäden.
+        private IReadOnlyList<Schaden>? OffeneSchaedenVon(long fahrzeugId)
+        {
+            if (!_schaedenGeladen)
+                return null;
+            return _offeneSchaeden.TryGetValue(fahrzeugId, out List<Schaden>? schaeden) ? schaeden : Array.Empty<Schaden>();
         }
 
         // Zum Beispiel „2 aktive Fahrzeuge, 1 inaktives geladen.“
@@ -263,7 +320,9 @@ namespace Disposio.Views
         // Die App ist deutschsprachig: „184.250 km“ und „13,6 Ldm“ unabhängig von der Windows-Sprache.
         private static readonly CultureInfo Deutsch = CultureInfo.GetCultureInfo("de-DE");
 
-        public FahrzeugZeile(Fahrzeug fahrzeug, string? fahrer, Wartungstermin? naechsterTermin, DateOnly heute, bool zusatzGeladen)
+        // offeneSchaeden = null heißt: nicht geladen (Anzeige „–“), leer heißt: keine offenen Schäden.
+        public FahrzeugZeile(Fahrzeug fahrzeug, string? fahrer, Wartungstermin? naechsterTermin, DateOnly heute, bool zusatzGeladen,
+            IReadOnlyList<Schaden>? offeneSchaeden)
         {
             Id = fahrzeug.Id;
             Aktiv = fahrzeug.Aktiv;
@@ -284,6 +343,7 @@ namespace Disposio.Views
             TankvorgaengeBeschreibung = $"Tankvorgänge von Fahrzeug {fahrzeug.Kennzeichen} anzeigen";
             DokumenteBeschreibung = $"Dokumente von Fahrzeug {fahrzeug.Kennzeichen} anzeigen";
             HistorieBeschreibung = $"Historie von Fahrzeug {fahrzeug.Kennzeichen} anzeigen";
+            MehrBeschreibung = $"Weitere Aktionen für Fahrzeug {fahrzeug.Kennzeichen}";
             AktivUmschaltenBeschreibung = fahrzeug.Aktiv
                 ? $"Fahrzeug {fahrzeug.Kennzeichen} inaktiv setzen"
                 : $"Fahrzeug {fahrzeug.Kennzeichen} aktivieren";
@@ -299,6 +359,24 @@ namespace Disposio.Views
                 ? ""
                 : $"{naechsterTermin.Wartungsart} · {naechsterTermin.Termin.ToString("dd.MM.yyyy", Deutsch)}";
             WartungDetailSichtbarkeit = naechsterTermin is null ? Visibility.Collapsed : Visibility.Visible;
+
+            // #189 offene Schäden: rot = mindestens einer „nicht fahrbereit“, orange = offen, grün = keine, grau = unbekannt.
+            // Gleiche Farben wie die Wartungsampel, damit F01 einheitlich aussieht.
+            int anzahl = offeneSchaeden?.Count ?? 0;
+            int nichtFahrbereit = offeneSchaeden?.Count(schaden => schaden.Zerlegen().Fahrbereit == false) ?? 0;
+            SchaedenText = offeneSchaeden is null ? "–" : anzahl == 0 ? "Keine" : $"{anzahl} offen";
+            SchaedenFarbe = WartungsAmpelFarben.Pinsel(
+                offeneSchaeden is null ? WartungsAmpel.KeinTermin
+                : nichtFahrbereit > 0 ? WartungsAmpel.Ueberfaellig
+                : anzahl > 0 ? WartungsAmpel.BaldFaellig
+                : WartungsAmpel.Geplant);
+            SchaedenDetail = anzahl == 0 ? ""
+                : nichtFahrbereit > 0 ? (nichtFahrbereit == anzahl ? "Nicht fahrbereit" : $"{nichtFahrbereit} davon nicht fahrbereit")
+                : $"Ältester vom {offeneSchaeden!.Min(schaden => schaden.Datum).ToString("dd.MM.yyyy", Deutsch)}";
+            SchaedenDetailSichtbarkeit = anzahl == 0 ? Visibility.Collapsed : Visibility.Visible;
+            SchaedenKnopfSichtbarkeit = anzahl > 0 ? Visibility.Visible : Visibility.Collapsed;
+            SchaedenAnzeigeSichtbarkeit = anzahl > 0 ? Visibility.Collapsed : Visibility.Visible;
+            SchaedenBeschreibung = $"{SchaedenText} Schäden an Fahrzeug {fahrzeug.Kennzeichen} anzeigen";
         }
 
         public long Id { get; }
@@ -318,6 +396,7 @@ namespace Disposio.Views
         public string TankvorgaengeBeschreibung { get; }
         public string DokumenteBeschreibung { get; }
         public string HistorieBeschreibung { get; }
+        public string MehrBeschreibung { get; }
         public string AktivUmschaltenBeschreibung { get; }
         public string Fahrer { get; }
         public Visibility FahrerSichtbarkeit { get; }
@@ -325,5 +404,12 @@ namespace Disposio.Views
         public SolidColorBrush WartungFarbe { get; }
         public string WartungDetail { get; }
         public Visibility WartungDetailSichtbarkeit { get; }
+        public string SchaedenText { get; }
+        public SolidColorBrush SchaedenFarbe { get; }
+        public string SchaedenDetail { get; }
+        public Visibility SchaedenDetailSichtbarkeit { get; }
+        public Visibility SchaedenKnopfSichtbarkeit { get; }
+        public Visibility SchaedenAnzeigeSichtbarkeit { get; }
+        public string SchaedenBeschreibung { get; }
     }
 }

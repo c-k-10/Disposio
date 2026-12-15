@@ -3,7 +3,11 @@
      und „Inaktiv setzen“. Inaktive (ausgemusterte) Fahrzeuge sind zuerst ausgeblendet.
      Je Fahrzeug stehen auch der aktuelle Fahrer (F03) und der Wartungsstatus (F04) dabei.
      „Tankvorgänge“ öffnet F06 für das Fahrzeug, „Dokumente“ öffnet F07 (Fahrzeugdokumente, #191),
-     „Historie“ öffnet F09 (Fahrzeughistorie mit behobenen Schäden, #190). -->
+     „Historie“ öffnet F09 (Fahrzeughistorie mit behobenen Schäden, #190).
+     #189: Spalte „Schäden“ zeigt offene Schäden/Mängel je Fahrzeug (rot = nicht fahrbereit, orange = offen,
+     grün = keine). Ein Klick darauf öffnet F08, gefiltert auf das Kennzeichen.
+     Übersicht: je Zeile nur „Bearbeiten“ und „Mehr“ (Menü mit Tankvorgängen, Dokumenten, Historie, Schäden,
+     Inaktiv setzen). Ist das Fenster schmal, lässt sich die Tabelle seitlich scrollen statt zu quetschen. -->
 <UserControl
     x:Class="Disposio.Views.F01Fuhrpark"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -36,12 +40,15 @@
                 <TextBlock Text="Fahrzeuge" Style="{StaticResource UeberschriftText}" />
 
                 <!-- Kopfzeile und Zeilen haben dieselben Spaltenbreiten, deshalb stehen die Spalten untereinander.
-                     Rechts steht eine feste Spalte für die Knöpfe, links die Daten. -->
+                     Rechts steht eine feste Spalte für die Knöpfe, links die Daten. Unter MinWidth scrollt die Tabelle seitlich. -->
+                <ScrollViewer HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+                <StackPanel MinWidth="1150" Padding="0,0,0,8">
                 <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="0,0,0,10">
                     <Grid ColumnSpacing="16">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="340" />
+                            <ColumnDefinition Width="200" />
                         </Grid.ColumnDefinitions>
                         <Grid ColumnSpacing="16">
                             <Grid.ColumnDefinitions>
@@ -52,6 +59,7 @@
                                 <ColumnDefinition Width="1.2*" />
                                 <ColumnDefinition Width="0.9*" />
                                 <ColumnDefinition Width="1.1*" />
+                                <ColumnDefinition Width="1.1*" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="Kennzeichen" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
                             <TextBlock Grid.Column="1" Text="Klasse / Aufbau" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
@@ -60,6 +68,7 @@
                             <TextBlock Grid.Column="4" Text="Kapazität" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
                             <TextBlock Grid.Column="5" Text="Status" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
                             <TextBlock Grid.Column="6" Text="Wartung" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="7" Text="Schäden" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
                         </Grid>
                         <TextBlock Grid.Column="1" Text="Aktionen" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
                     </Grid>
@@ -72,7 +81,7 @@
                                 <Grid ColumnSpacing="16">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="340" />
+                                        <ColumnDefinition Width="200" />
                                     </Grid.ColumnDefinitions>
                                     <!-- Inaktive Fahrzeuge erscheinen blasser. Die Knöpfe rechts bleiben gut lesbar. -->
                                     <Grid ColumnSpacing="16" Opacity="{x:Bind Deckkraft}">
@@ -83,6 +92,7 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="1.2*" />
                                             <ColumnDefinition Width="0.9*" />
+                                            <ColumnDefinition Width="1.1*" />
                                             <ColumnDefinition Width="1.1*" />
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Spacing="2" VerticalAlignment="Center">
@@ -113,29 +123,66 @@
                                             <TextBlock Text="{x:Bind WartungDetail}" Style="{StaticResource HinweisText}" FontSize="12"
                                                        Visibility="{x:Bind WartungDetailSichtbarkeit}" />
                                         </StackPanel>
+                                        <!-- #189 offene Schäden. Mit offenen Schäden ist das Kennzeichen anklickbar (öffnet F08),
+                                             sonst steht nur die Anzeige da („Keine“ bzw. „–“, wenn nicht geladen). -->
+                                        <StackPanel Grid.Column="7" Spacing="3" VerticalAlignment="Center">
+                                            <Button Visibility="{x:Bind SchaedenKnopfSichtbarkeit}" Click="Schaeden_Click"
+                                                    Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0"
+                                                    AutomationProperties.Name="{x:Bind SchaedenBeschreibung}"
+                                                    ToolTipService.ToolTip="Offene Schäden in „Schäden &amp; Mängel“ anzeigen">
+                                                <Border BorderBrush="{x:Bind SchaedenFarbe}" BorderThickness="1"
+                                                        CornerRadius="4" Padding="10,3">
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <Ellipse Width="9" Height="9" Fill="{x:Bind SchaedenFarbe}" VerticalAlignment="Center" />
+                                                        <TextBlock Text="{x:Bind SchaedenText}" FontSize="13" Foreground="{StaticResource TextBrush}"
+                                                                   TextDecorations="Underline" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </Button>
+                                            <Border Visibility="{x:Bind SchaedenAnzeigeSichtbarkeit}" BorderBrush="{x:Bind SchaedenFarbe}"
+                                                    BorderThickness="1" CornerRadius="4" Padding="10,3" HorizontalAlignment="Left">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <Ellipse Width="9" Height="9" Fill="{x:Bind SchaedenFarbe}" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{x:Bind SchaedenText}" FontSize="13" Foreground="{StaticResource TextBrush}" />
+                                                </StackPanel>
+                                            </Border>
+                                            <TextBlock Text="{x:Bind SchaedenDetail}" Style="{StaticResource HinweisText}" FontSize="12"
+                                                       Visibility="{x:Bind SchaedenDetailSichtbarkeit}" />
+                                        </StackPanel>
                                     </Grid>
+                                    <!-- Häufigste Aktion direkt, alles Weitere im Menü „Mehr“. Die Menüeinträge tragen die Zeile
+                                         im Tag ({x:Bind}), weil ein Flyout den DataContext der Zeile nicht sicher erbt. -->
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                         <Button Content="Bearbeiten" Style="{StaticResource DashboardButton}"
                                                 MinHeight="34" Padding="12,4" FontSize="13" Click="Bearbeiten_Click"
                                                 AutomationProperties.Name="{x:Bind BearbeitenBeschreibung}" />
-                                        <Button Content="Tankvorgänge" Style="{StaticResource DashboardButton}"
-                                                MinHeight="34" Padding="12,4" FontSize="13" Click="Tankvorgaenge_Click"
-                                                AutomationProperties.Name="{x:Bind TankvorgaengeBeschreibung}" />
-                                        <Button Content="Dokumente" Style="{StaticResource DashboardButton}"
-                                                MinHeight="34" Padding="12,4" FontSize="13" Click="Dokumente_Click"
-                                                AutomationProperties.Name="{x:Bind DokumenteBeschreibung}" />
-                                        <Button Content="Historie" Style="{StaticResource DashboardButton}"
-                                                MinHeight="34" Padding="12,4" FontSize="13" Click="Historie_Click"
-                                                AutomationProperties.Name="{x:Bind HistorieBeschreibung}" />
-                                        <Button Content="{x:Bind AktivUmschaltenText}" Style="{StaticResource DashboardButton}"
-                                                MinHeight="34" Padding="12,4" FontSize="13" Click="AktivUmschalten_Click"
-                                                AutomationProperties.Name="{x:Bind AktivUmschaltenBeschreibung}" />
+                                        <Button Content="Mehr  ▾" Style="{StaticResource DashboardButton}"
+                                                MinHeight="34" Padding="12,4" FontSize="13"
+                                                AutomationProperties.Name="{x:Bind MehrBeschreibung}">
+                                            <Button.Flyout>
+                                                <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                                    <MenuFlyoutItem Text="Tankvorgänge" Tag="{x:Bind}" Click="Tankvorgaenge_Click"
+                                                                    AutomationProperties.Name="{x:Bind TankvorgaengeBeschreibung}" />
+                                                    <MenuFlyoutItem Text="Dokumente" Tag="{x:Bind}" Click="Dokumente_Click"
+                                                                    AutomationProperties.Name="{x:Bind DokumenteBeschreibung}" />
+                                                    <MenuFlyoutItem Text="Historie" Tag="{x:Bind}" Click="Historie_Click"
+                                                                    AutomationProperties.Name="{x:Bind HistorieBeschreibung}" />
+                                                    <MenuFlyoutItem Text="Schäden &amp; Mängel" Tag="{x:Bind}" Click="Schaeden_Click"
+                                                                    AutomationProperties.Name="{x:Bind SchaedenBeschreibung}" />
+                                                    <MenuFlyoutSeparator />
+                                                    <MenuFlyoutItem Text="{x:Bind AktivUmschaltenText}" Tag="{x:Bind}" Click="AktivUmschalten_Click"
+                                                                    AutomationProperties.Name="{x:Bind AktivUmschaltenBeschreibung}" />
+                                                </MenuFlyout>
+                                            </Button.Flyout>
+                                        </Button>
                                     </StackPanel>
                                 </Grid>
                             </Border>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+                </StackPanel>
+                </ScrollViewer>
 
                 <TextBlock x:Name="LeerText" Visibility="Collapsed" Style="{StaticResource HinweisText}" />
             </StackPanel>
