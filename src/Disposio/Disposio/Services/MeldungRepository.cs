@@ -88,7 +88,10 @@ public sealed class MeldungRepository
             WHERE b.benutzer_id = $6::bigint AND b.unternehmen_id = $1::bigint AND b.aktiv = true
         ), s AS (
             UPDATE public.schadensmeldung m
-            SET status = $4, bearbeitungsnotiz = $5, bearbeiter_benutzer_id = $6::bigint, kosten = $7::numeric
+            SET status = $4, bearbeitungsnotiz = $5, bearbeiter_benutzer_id = $6::bigint, kosten = $7::numeric,
+                -- Wer behoben hat (#190). Der Trigger aus Migration 022 übernimmt es nur, wenn der Status gerade
+                -- erledigt wird, und setzt dazu behoben_am.
+                behoben_von_benutzer_id = $10::bigint
             FROM public.fahrzeug fz, bearbeiter
             WHERE $2 = 'Schaden' AND m.schaden_id = $3::bigint
               AND fz.fahrzeug_id = m.fahrzeug_id AND fz.unternehmen_id = $1::bigint

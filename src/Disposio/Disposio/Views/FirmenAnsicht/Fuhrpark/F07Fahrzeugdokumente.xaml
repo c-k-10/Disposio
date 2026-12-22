@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- F07 „Fahrzeugdokumente“ (#191): Dokumente je Fahrzeug mit Nummer/Bezeichnung, Ablaufdatum und optional einer Datei.
      Startwert: Fahrzeug-Id aus F01 („Dokumente“). Oben die Liste, unten das Formular zum Erfassen bzw. Bearbeiten.
-     Pflichtfelder sind mit * markiert, fehlerhafte Felder werden rot umrandet. Braucht Migration 021. -->
+     Pflichtfelder sind mit * markiert, fehlerhafte Felder werden rot umrandet. Braucht Migration 021.
+     #193: abgelaufene (rot) und bald ablaufende (orange) Dokumente werden markiert, oben fasst eine Hinweiskarte zusammen. -->
 <UserControl
     x:Class="Disposio.Views.F07Fahrzeugdokumente"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -46,6 +47,18 @@
             </StackPanel>
         </Border>
 
+        <!-- #193: Hinweis auf abgelaufene bzw. bald ablaufende Dokumente. Farbe setzt der Code (rot oder orange). -->
+        <Border x:Name="FristKarte" Background="{StaticResource InputBrush}" BorderThickness="4,0,0,0" CornerRadius="4"
+                Padding="18,12" Visibility="Collapsed">
+            <StackPanel Spacing="4">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Ellipse x:Name="FristPunkt" Width="10" Height="10" VerticalAlignment="Center" />
+                    <TextBlock x:Name="FristTitel" Style="{StaticResource NormalText}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                </StackPanel>
+                <TextBlock x:Name="FristText" Style="{StaticResource HinweisText}" TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+
         <!-- Liste -->
         <Border x:Name="ListeKarte" Style="{StaticResource KarteStyle}">
             <StackPanel Spacing="12">
@@ -69,7 +82,8 @@
                 <ItemsControl x:Name="DokumentListe">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="local:FahrzeugdokumentZeile">
-                            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,12">
+                            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,12"
+                                    Background="{x:Bind ZeilenHintergrund}">
                                 <Grid ColumnSpacing="16">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="1.4*" />
@@ -78,6 +92,9 @@
                                         <ColumnDefinition Width="1*" />
                                         <ColumnDefinition Width="200" />
                                     </Grid.ColumnDefinitions>
+                                    <!-- #193: farbiger Rand links bei abgelaufenen bzw. bald ablaufenden Dokumenten -->
+                                    <Rectangle Grid.ColumnSpan="5" Width="4" HorizontalAlignment="Left" Margin="-14,-12,0,-12"
+                                               Fill="{x:Bind FristFarbe}" Visibility="{x:Bind FristSichtbar}" />
                                     <TextBlock Text="{x:Bind Art}" Style="{StaticResource NormalText}" VerticalAlignment="Center" TextWrapping="Wrap" />
                                     <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                                         <TextBlock Text="{x:Bind Nummer}" Style="{StaticResource NormalText}" TextWrapping="Wrap" />
@@ -86,8 +103,18 @@
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center">
                                         <TextBlock Text="{x:Bind GueltigBis}" Style="{StaticResource NormalText}" />
-                                        <TextBlock Text="abgelaufen" Style="{StaticResource FehlerText}" FontSize="12"
-                                                   Visibility="{x:Bind AbgelaufenSichtbar}" />
+                                        <Border BorderBrush="{x:Bind FristFarbe}" BorderThickness="1" CornerRadius="4"
+                                                Padding="8,2" HorizontalAlignment="Left" Visibility="{x:Bind FristSichtbar}">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <Ellipse Width="8" Height="8" Fill="{x:Bind FristFarbe}" VerticalAlignment="Center" />
+                                                <TextBlock Text="{x:Bind FristText}" FontSize="12" Foreground="{StaticResource TextBrush}" />
+                                            </StackPanel>
+                                        </Border>
+                                        <!-- #195: nach einer Verlängerung neues Ablaufdatum (und ggf. neuen Nachweis) eintragen -->
+                                        <HyperlinkButton Content="Verlängern …" Tag="{x:Bind Id}" Padding="0,2" FontSize="13"
+                                                         Visibility="{x:Bind VerlaengernSichtbar}" Click="Verlaengern_Click"
+                                                         AutomationProperties.Name="{x:Bind VerlaengernBeschreibung}"
+                                                         ToolTipService.ToolTip="Neues Ablaufdatum nach der Verlängerung eintragen" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="3" VerticalAlignment="Center">
                                         <HyperlinkButton Content="{x:Bind DateiText}" Tag="{x:Bind Id}" Padding="0,2"

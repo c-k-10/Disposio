@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- F01 „Fuhrparkübersicht“: alle Fahrzeuge des eigenen Unternehmens, der Weg zu „Fahrzeug anlegen / bearbeiten“ (F02)
-     und „Inaktiv setzen“. Inaktive (ausgemusterte) Fahrzeuge sind zuerst ausgeblendet.
-     Je Fahrzeug stehen auch der aktuelle Fahrer (F03) und der Wartungsstatus (F04) dabei.
-     „Tankvorgänge“ öffnet F06 für das Fahrzeug, „Dokumente“ öffnet F07 (Fahrzeugdokumente, #191). -->
+<!-- F01 „Fuhrparkübersicht“ (Dashboard des Fuhrparkmanagers): alle Fahrzeuge des eigenen Unternehmens, der Weg zu
+     „Fahrzeug anlegen / bearbeiten“ (F02) und „Inaktiv setzen“. Inaktive (ausgemusterte) Fahrzeuge sind zuerst ausgeblendet.
+     #196: Kennzahl „Fahrzeuge im Fuhrpark“ (aktive, nach Fahrzeugtyp, dazu inaktive).
+     #199: Leiste „Anstehendes“ fasst ablaufende Dokumente (F10) und offene Schäden (F08) aktiver Fahrzeuge zusammen.
+     Kompakte Tabelle: Fahrzeug, Modell · Fahrer (#85), Status und „Zustand“. Unter „Zustand“ stehen nur anstehende Dinge:
+     Wartung (#92, F04), Dokumente (#193/#199, F07) und Schäden (#189, F08), jeweils anklickbar; sonst „Alles in Ordnung“.
+     Fahrzeuge mit Handlungsbedarf (rot vor orange) stehen oben. Filter: Alle / Handlungsbedarf / Im Einsatz und Suche.
+     Je Zeile „Bearbeiten“ und „Mehr“ (Wartung, Dokumente, Schäden, Tankvorgänge, Historie, Inaktiv setzen). -->
 <UserControl
     x:Class="Disposio.Views.F01Fuhrpark"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -30,102 +34,174 @@
                     Style="{StaticResource PrimaryButton}" Click="Anlegen_Click" />
         </Grid>
 
+        <!-- Kennzahlenzeile: #196 Gesamtzahl der Fahrzeuge, #199 Anstehendes (Dokumente, Schäden).
+             Farbe und Texte setzt der Code. Ausgeblendet, solange nichts geladen ist. -->
+        <Grid x:Name="AnstehendBereich" ColumnSpacing="16" Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="0.8*" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <!-- #196 Gesamtzahl: aktive Fahrzeuge groß, darunter Aufteilung nach Fahrzeugtyp und inaktive. -->
+            <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="1" CornerRadius="6" Padding="18,14">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="Fahrzeuge im Fuhrpark" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock x:Name="GesamtWert" Text="–" FontSize="28" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" />
+                        <TextBlock x:Name="GesamtEinheit" Text="aktiv" Style="{StaticResource HinweisText}" VerticalAlignment="Bottom" Margin="0,0,0,5" />
+                    </StackPanel>
+                    <TextBlock x:Name="GesamtTypen" Style="{StaticResource HinweisText}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="GesamtInaktiv" Style="{StaticResource HinweisText}" FontSize="12" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+            <Border x:Name="DokumenteKarte" Grid.Column="1" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="4,1,1,1" CornerRadius="6" Padding="18,14">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="Dokumententermine" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Ellipse x:Name="DokumentePunkt" Width="10" Height="10" VerticalAlignment="Center" />
+                        <TextBlock x:Name="DokumenteTitel" Style="{StaticResource NormalText}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <TextBlock x:Name="DokumenteHinweis" Style="{StaticResource HinweisText}" TextWrapping="Wrap" />
+                    <HyperlinkButton Content="Zu „Fristen &amp; Termine“" Padding="0,2" Click="FristenOeffnen_Click" />
+                </StackPanel>
+            </Border>
+            <Border x:Name="SchaedenKarte" Grid.Column="2" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="4,1,1,1" CornerRadius="6" Padding="18,14">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="Offene Schäden &amp; Mängel" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Ellipse x:Name="SchaedenPunkt" Width="10" Height="10" VerticalAlignment="Center" />
+                        <TextBlock x:Name="SchaedenTitel" Style="{StaticResource NormalText}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <TextBlock x:Name="SchaedenHinweis" Style="{StaticResource HinweisText}" TextWrapping="Wrap" />
+                    <HyperlinkButton Content="Zu „Schäden &amp; Mängel“" Padding="0,2" Click="SchaedenUebersicht_Click" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
         <Border Style="{StaticResource KarteStyle}">
             <StackPanel Spacing="12">
-                <TextBlock Text="Fahrzeuge" Style="{StaticResource UeberschriftText}" />
+                <!-- Titel links, Filter rechts. Die Filter wirken nur auf die geladene Liste, ohne neue Abfrage. -->
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="220" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Fahrzeuge" Style="{StaticResource UeberschriftText}" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <ToggleButton x:Name="FilterAlle" IsChecked="True" Click="Filter_Click" Padding="12,4" MinHeight="32" />
+                        <ToggleButton x:Name="FilterHandlungsbedarf" Click="Filter_Click" Padding="12,4" MinHeight="32"
+                                      ToolTipService.ToolTip="Fahrzeuge mit überfälliger oder bald fälliger Wartung, ablaufenden Dokumenten oder offenen Schäden" />
+                        <ToggleButton x:Name="FilterImEinsatz" Click="Filter_Click" Padding="12,4" MinHeight="32" />
+                    </StackPanel>
+                    <TextBox x:Name="SuchBox" Grid.Column="2" Style="{StaticResource FormTextBox}" PlaceholderText="Kennzeichen, Modell, Fahrer"
+                             TextChanged="Suche_TextChanged" AutomationProperties.Name="Fahrzeuge durchsuchen" VerticalAlignment="Center" />
+                </Grid>
 
-                <!-- Kopfzeile und Zeilen haben dieselben Spaltenbreiten, deshalb stehen die Spalten untereinander.
-                     Rechts steht eine feste Spalte für die Knöpfe, links die Daten. -->
-                <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="0,0,0,10">
+                <!-- Kompakte Tabelle: vier Datenspalten und Aktionen. Wartung, Dokumente und Schäden stehen gemeinsam
+                     unter „Zustand“, und zwar nur das, was ansteht. Fahrzeuge mit Handlungsbedarf stehen oben. -->
+                <Border Background="{StaticResource InputBrush}" CornerRadius="4" Padding="14,10">
                     <Grid ColumnSpacing="16">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="340" />
+                            <ColumnDefinition Width="1*" MinWidth="120" />
+                            <ColumnDefinition Width="1.6*" MinWidth="180" />
+                            <ColumnDefinition Width="0.8*" MinWidth="100" />
+                            <ColumnDefinition Width="2*" MinWidth="220" />
+                            <ColumnDefinition Width="200" />
                         </Grid.ColumnDefinitions>
-                        <Grid ColumnSpacing="16">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="1.1*" />
-                                <ColumnDefinition Width="1.2*" />
-                                <ColumnDefinition Width="1.3*" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="1.2*" />
-                                <ColumnDefinition Width="0.9*" />
-                                <ColumnDefinition Width="1.1*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Kennzeichen" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="1" Text="Klasse / Aufbau" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="2" Text="Hersteller / Modell" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="3" Text="Kilometerstand" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="4" Text="Kapazität" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="5" Text="Status" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="6" Text="Wartung" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
-                        </Grid>
-                        <TextBlock Grid.Column="1" Text="Aktionen" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
+                        <TextBlock Text="Fahrzeug" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="1" Text="Modell · Fahrer" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="2" Text="Status" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="3" Text="Zustand" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="4" Text="Aktionen" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
                     </Grid>
                 </Border>
 
                 <ItemsControl x:Name="FahrzeugListe">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="local:FahrzeugZeile">
-                            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="0,12">
+                            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,12">
                                 <Grid ColumnSpacing="16">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="340" />
+                                        <ColumnDefinition Width="1*" MinWidth="120" />
+                                        <ColumnDefinition Width="1.6*" MinWidth="180" />
+                                        <ColumnDefinition Width="0.8*" MinWidth="100" />
+                                        <ColumnDefinition Width="2*" MinWidth="220" />
+                                        <ColumnDefinition Width="200" />
                                     </Grid.ColumnDefinitions>
+                                    <!-- Farbiger Rand links bei Handlungsbedarf (rot/orange), wie in F07 und F10. -->
+                                    <Rectangle Grid.ColumnSpan="5" Width="4" HorizontalAlignment="Left" Margin="-14,-12,0,-12"
+                                               Fill="{x:Bind RandFarbe}" Visibility="{x:Bind RandSichtbarkeit}" />
                                     <!-- Inaktive Fahrzeuge erscheinen blasser. Die Knöpfe rechts bleiben gut lesbar. -->
-                                    <Grid ColumnSpacing="16" Opacity="{x:Bind Deckkraft}">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="1.1*" />
-                                            <ColumnDefinition Width="1.2*" />
-                                            <ColumnDefinition Width="1.3*" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="1.2*" />
-                                            <ColumnDefinition Width="0.9*" />
-                                            <ColumnDefinition Width="1.1*" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Spacing="2" VerticalAlignment="Center">
-                                            <TextBlock Text="{x:Bind Kennzeichen}" Style="{StaticResource NormalText}" FontWeight="SemiBold" />
-                                            <TextBlock Text="{x:Bind Abteilung}" Style="{StaticResource HinweisText}"
-                                                       Visibility="{x:Bind AbteilungSichtbarkeit}" />
-                                            <!-- #85 aktuelle Fahrerzuordnung aus F03. -->
-                                            <TextBlock Text="{x:Bind Fahrer}" Style="{StaticResource HinweisText}"
-                                                       Visibility="{x:Bind FahrerSichtbarkeit}" />
-                                        </StackPanel>
-                                        <TextBlock Grid.Column="1" Text="{x:Bind KlasseUndAufbau}" Style="{StaticResource NormalText}" VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="2" Text="{x:Bind HerstellerUndModell}" Style="{StaticResource NormalText}" VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="3" Text="{x:Bind Kilometerstand}" Style="{StaticResource NormalText}" VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="4" Text="{x:Bind Kapazitaet}" Style="{StaticResource NormalText}" VerticalAlignment="Center" />
-                                        <Border Grid.Column="5" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-                                                CornerRadius="4" Padding="10,3" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                            <TextBlock Text="{x:Bind Status}" FontSize="13" Foreground="{StaticResource TextBrush}" />
-                                        </Border>
-                                        <!-- #92 Wartungsstatus: Ampel mit Text, darunter der dringendste offene Termin. -->
-                                        <StackPanel Grid.Column="6" Spacing="3" VerticalAlignment="Center">
-                                            <Border BorderBrush="{x:Bind WartungFarbe}" BorderThickness="1"
-                                                    CornerRadius="4" Padding="10,3" HorizontalAlignment="Left">
-                                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                                    <Ellipse Width="9" Height="9" Fill="{x:Bind WartungFarbe}" VerticalAlignment="Center" />
-                                                    <TextBlock Text="{x:Bind WartungStatus}" FontSize="13" Foreground="{StaticResource TextBrush}" />
-                                                </StackPanel>
-                                            </Border>
-                                            <TextBlock Text="{x:Bind WartungDetail}" Style="{StaticResource HinweisText}" FontSize="12"
-                                                       Visibility="{x:Bind WartungDetailSichtbarkeit}" />
-                                        </StackPanel>
-                                    </Grid>
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <StackPanel Spacing="2" VerticalAlignment="Center" Opacity="{x:Bind Deckkraft}">
+                                        <TextBlock Text="{x:Bind Kennzeichen}" Style="{StaticResource NormalText}" FontWeight="SemiBold" />
+                                        <TextBlock Text="{x:Bind Abteilung}" Style="{StaticResource HinweisText}" FontSize="12"
+                                                   Visibility="{x:Bind AbteilungSichtbarkeit}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center" Opacity="{x:Bind Deckkraft}">
+                                        <TextBlock Text="{x:Bind ModellZeile}" Style="{StaticResource NormalText}" TextWrapping="Wrap" />
+                                        <!-- #85 aktuelle Fahrerzuordnung aus F03. -->
+                                        <TextBlock Text="{x:Bind Fahrer}" Style="{StaticResource HinweisText}" FontSize="12" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <Border Grid.Column="2" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Opacity="{x:Bind Deckkraft}"
+                                            CornerRadius="4" Padding="10,3" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Bind Status}" FontSize="13" Foreground="{StaticResource TextBrush}" />
+                                    </Border>
+                                    <!-- Zustand: Wartung (#92), Dokumente (#199), Schäden (#189). Jeder Eintrag führt dorthin,
+                                         wo er erledigt wird (F04, F07, F08). Ohne Einträge steht „Alles in Ordnung“. -->
+                                    <ItemsControl Grid.Column="3" ItemsSource="{x:Bind Zustand}" VerticalAlignment="Center">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="local:ZustandEintrag">
+                                                <Grid>
+                                                    <Button Click="Zustand_Click" Tag="{x:Bind}" Visibility="{x:Bind KnopfSichtbarkeit}"
+                                                            Background="Transparent" BorderThickness="0" Padding="0,2" MinHeight="0"
+                                                            AutomationProperties.Name="{x:Bind Beschreibung}"
+                                                            ToolTipService.ToolTip="{x:Bind Hinweis}">
+                                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                                            <Ellipse Width="9" Height="9" Fill="{x:Bind Farbe}" VerticalAlignment="Center" />
+                                                            <TextBlock Text="{x:Bind Text}" FontSize="13" Foreground="{StaticResource TextBrush}"
+                                                                       TextDecorations="Underline" TextWrapping="Wrap" />
+                                                        </StackPanel>
+                                                    </Button>
+                                                    <StackPanel Orientation="Horizontal" Spacing="6" Padding="0,2" Visibility="{x:Bind AnzeigeSichtbarkeit}">
+                                                        <Ellipse Width="9" Height="9" Fill="{x:Bind Farbe}" VerticalAlignment="Center" />
+                                                        <TextBlock Text="{x:Bind Text}" FontSize="13" Foreground="{StaticResource TextBrush}" TextWrapping="Wrap" />
+                                                    </StackPanel>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <!-- Häufigste Aktion direkt, alles Weitere im Menü „Mehr“. Die Menüeinträge tragen die Zeile
+                                         im Tag ({x:Bind}), weil ein Flyout den DataContext der Zeile nicht sicher erbt. -->
+                                    <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
+                                                HorizontalAlignment="Right">
                                         <Button Content="Bearbeiten" Style="{StaticResource DashboardButton}"
                                                 MinHeight="34" Padding="12,4" FontSize="13" Click="Bearbeiten_Click"
                                                 AutomationProperties.Name="{x:Bind BearbeitenBeschreibung}" />
-                                        <Button Content="Tankvorgänge" Style="{StaticResource DashboardButton}"
-                                                MinHeight="34" Padding="12,4" FontSize="13" Click="Tankvorgaenge_Click"
-                                                AutomationProperties.Name="{x:Bind TankvorgaengeBeschreibung}" />
-                                        <Button Content="Dokumente" Style="{StaticResource DashboardButton}"
-                                                MinHeight="34" Padding="12,4" FontSize="13" Click="Dokumente_Click"
-                                                AutomationProperties.Name="{x:Bind DokumenteBeschreibung}" />
-                                        <Button Content="{x:Bind AktivUmschaltenText}" Style="{StaticResource DashboardButton}"
-                                                MinHeight="34" Padding="12,4" FontSize="13" Click="AktivUmschalten_Click"
-                                                AutomationProperties.Name="{x:Bind AktivUmschaltenBeschreibung}" />
+                                        <Button Content="Mehr  ▾" Style="{StaticResource DashboardButton}"
+                                                MinHeight="34" Padding="12,4" FontSize="13"
+                                                AutomationProperties.Name="{x:Bind MehrBeschreibung}">
+                                            <Button.Flyout>
+                                                <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                                    <MenuFlyoutItem Text="Wartung" Tag="{x:Bind}" Click="Wartung_Click"
+                                                                    AutomationProperties.Name="{x:Bind WartungBeschreibung}" />
+                                                    <MenuFlyoutItem Text="Dokumente" Tag="{x:Bind}" Click="Dokumente_Click"
+                                                                    AutomationProperties.Name="{x:Bind DokumenteBeschreibung}" />
+                                                    <MenuFlyoutItem Text="Schäden &amp; Mängel" Tag="{x:Bind}" Click="Schaeden_Click"
+                                                                    AutomationProperties.Name="{x:Bind SchaedenBeschreibung}" />
+                                                    <MenuFlyoutItem Text="Tankvorgänge" Tag="{x:Bind}" Click="Tankvorgaenge_Click"
+                                                                    AutomationProperties.Name="{x:Bind TankvorgaengeBeschreibung}" />
+                                                    <MenuFlyoutItem Text="Historie" Tag="{x:Bind}" Click="Historie_Click"
+                                                                    AutomationProperties.Name="{x:Bind HistorieBeschreibung}" />
+                                                    <MenuFlyoutSeparator />
+                                                    <MenuFlyoutItem Text="{x:Bind AktivUmschaltenText}" Tag="{x:Bind}" Click="AktivUmschalten_Click"
+                                                                    AutomationProperties.Name="{x:Bind AktivUmschaltenBeschreibung}" />
+                                                </MenuFlyout>
+                                            </Button.Flyout>
+                                        </Button>
                                     </StackPanel>
                                 </Grid>
                             </Border>
@@ -133,7 +209,9 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
-                <TextBlock x:Name="LeerText" Visibility="Collapsed" Style="{StaticResource HinweisText}" />
+                <TextBlock x:Name="LeerText" Visibility="Collapsed" Style="{StaticResource HinweisText}" TextWrapping="Wrap" />
+                <TextBlock Style="{StaticResource HinweisText}" FontSize="12" TextWrapping="Wrap"
+                           Text="Kilometerstand, Kapazität und weitere Angaben stehen unter „Bearbeiten“. Klicks auf „Zustand“ führen zu Wartung, Dokumenten bzw. Schäden des Fahrzeugs." />
             </StackPanel>
         </Border>
     </StackPanel>
