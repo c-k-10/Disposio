@@ -28,8 +28,6 @@
             </StackPanel>
             <Button x:Name="NeuLadenButton" Grid.Column="2" Content="Erneut laden" Style="{StaticResource DashboardButton}"
                     VerticalAlignment="Bottom" Click="NeuLaden_Click" />
-            <Button Grid.Column="3" Content="Zur Fuhrparkübersicht" Style="{StaticResource DashboardButton}"
-                    VerticalAlignment="Bottom" Click="Zurueck_Click" />
         </Grid>
 
         <StackPanel Orientation="Horizontal" Spacing="12">

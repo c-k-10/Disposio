@@ -12,9 +12,11 @@ namespace Disposio.Views
     {
         private readonly Action<string, object?> _oeffnen;
         private readonly Action _zugriffBeenden;
+        private readonly Action? _zurueck;
 
         public FirmenAnsichtKontext(AnsichtInfo ansicht, IReadOnlyList<FirmenRolle> rollen, bool istVorschau,
-            object? parameter, Action<string, object?> oeffnen, Action zugriffBeenden)
+            object? parameter, Action<string, object?> oeffnen, Action zugriffBeenden,
+            Action? zurueck = null, AnsichtInfo? herkunft = null)
         {
             Ansicht = ansicht;
             Rollen = rollen;
@@ -22,6 +24,38 @@ namespace Disposio.Views
             Parameter = parameter;
             _oeffnen = oeffnen;
             _zugriffBeenden = zugriffBeenden;
+            _zurueck = zurueck;
+            Herkunft = herkunft;
+        }
+
+        /// <summary>
+        /// Die Ansicht, aus der diese Unteransicht geöffnet wurde (zum Beispiel F10, wenn F07 dort geöffnet wurde).
+        /// Null bei Menüansichten und wenn die Herkunft unbekannt ist; dann führt „Zurück“ zur Oberansicht.
+        /// </summary>
+        public AnsichtInfo? Herkunft { get; }
+
+        /// <summary>Gibt es ein Ziel für „Zurück“? Ja bei jeder Unteransicht (Herkunft oder Oberansicht).</summary>
+        public bool HatZurueck => Herkunft is not null || Ansicht.Oberansicht is not null;
+
+        /// <summary>Titel des Ziels von „Zurück“, zum Beispiel „Fuhrparkübersicht“.</summary>
+        public string ZurueckZiel =>
+            (Herkunft ?? (Ansicht.Oberansicht is string ober ? AnsichtenKatalog.Finden(ober) : null))?.Titel
+            ?? "vorherige Ansicht";
+
+        /// <summary>
+        /// Optional von der Ansicht gesetzt: false verhindert „Zurück“ im Rahmen, z. B. solange gespeichert wird.
+        /// </summary>
+        public Func<bool>? ZurueckErlaubt { get; set; }
+
+        /// <summary>
+        /// Geht zurück dorthin, wo man herkam (mit dem damaligen Startwert). Ohne bekannte Herkunft zur Oberansicht.
+        /// </summary>
+        public void Zurueck()
+        {
+            if (_zurueck is not null)
+                _zurueck();
+            else if (Ansicht.Oberansicht is string ober)
+                _oeffnen(ober, null);
         }
 
         public AnsichtInfo Ansicht { get; }

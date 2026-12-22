@@ -29,8 +29,6 @@
                     VerticalAlignment="Bottom" Click="Aktualisieren_Click" />
             <Button x:Name="BearbeitenButton" Grid.Column="3" Content="Fahrzeug bearbeiten" Style="{StaticResource DashboardButton}"
                     VerticalAlignment="Bottom" Click="Bearbeiten_Click" />
-            <Button Grid.Column="4" Content="Zur Fuhrparkübersicht" Style="{StaticResource DashboardButton}"
-                    VerticalAlignment="Bottom" Click="Zurueck_Click" />
         </Grid>
 
         <!-- Datenstand (#218) und Status -->

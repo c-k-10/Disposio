@@ -204,9 +204,31 @@ namespace Disposio.Views
 
         // ── Ansichten wechseln ───────────────────────────────────────────────────────────
 
+        // Verlauf für „Zurück“ in Unteransichten (ZurueckKnopf): Öffnet man eine Unteransicht, kommt die bisherige
+        // Ansicht samt Startwert oben drauf. Eine Menüansicht leert den Verlauf. „Zurück“ nimmt den obersten Eintrag.
+        private readonly Stack<(AnsichtInfo Ansicht, object? Parameter)> _verlauf = new();
+        private (AnsichtInfo Ansicht, object? Parameter)? _aktuell;
+        private bool _zurueckLaeuft;
+
+        private void Zurueck()
+        {
+            if (_verlauf.Count > 0)
+            {
+                var ziel = _verlauf.Pop();
+                _zurueckLaeuft = true;
+                Open(ziel.Ansicht.Id, ziel.Parameter);
+            }
+            else if (_aktuell?.Ansicht.Oberansicht is string ober)
+            {
+                Open(ober);
+            }
+        }
+
         // parameter ist ein optionaler Startwert, zum Beispiel die Fahrzeug-Id, wenn F01 die Ansicht F02 öffnet.
         private void Open(string id, object? parameter = null)
         {
+            bool zurueck = _zurueckLaeuft;
+            _zurueckLaeuft = false;
             if (!EnsureAccess())
                 return;
 
@@ -227,8 +249,19 @@ namespace Disposio.Views
             PageTitle.Text = ansicht.Titel;
             PurposeText.Text = ansicht.Zweck;
 
+            // Verlauf für „Zurück“ pflegen (siehe _verlauf). Beim Zurückgehen selbst kommt nichts dazu.
+            if (ansicht.Oberansicht is null)
+                _verlauf.Clear();
+            else if (!zurueck && _aktuell is { } vorher && vorher.Ansicht.Id != ansicht.Id)
+                _verlauf.Push(vorher);
+            _aktuell = (ansicht, parameter);
+            AnsichtInfo? herkunft = ansicht.Oberansicht is not null && _verlauf.Count > 0 ? _verlauf.Peek().Ansicht : null;
+
             var kontext = new FirmenAnsichtKontext(ansicht, _rollen, BenutzerSitzung.IstFirmenVorschau, parameter, Open,
-                () => ReturnToLogin("Ihr Zugriff ist nicht mehr verfügbar. Bitte melden Sie sich erneut an."));
+                () => ReturnToLogin("Ihr Zugriff ist nicht mehr verfügbar. Bitte melden Sie sich erneut an."),
+                Zurueck, herkunft);
+            // Zurück-Knopf rechts neben der Überschrift: nur bei Unteransichten sichtbar.
+            ZurueckLink.Verbinden(kontext);
             try
             {
                 // K01–K04 baut die Firmenansicht selbst (FirmenAnsicht.Kundenadmin.cs, FirmenAnsicht.EigeneRollen.cs).
@@ -441,6 +474,7 @@ namespace Disposio.Views
         {
             CrumbText.Text = "Kein Zugriff · S03";
             PageTitle.Text = "Kein Zugriff";
+            ZurueckLink.Visibility = Visibility.Collapsed;
             PurposeText.Text = "Nachvollziehbarer Fehler bei fehlenden Rechten.";
             var content = new StackPanel { Spacing = 18 };
             content.Children.Add(Text("Für diese Ansicht fehlt Ihrem Konto die passende Rolle. Bitte wenden Sie sich an Ihren Kundenadmin."));

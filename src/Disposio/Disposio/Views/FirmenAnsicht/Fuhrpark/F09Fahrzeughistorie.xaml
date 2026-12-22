@@ -27,8 +27,6 @@
                     VerticalAlignment="Bottom" Click="Aktualisieren_Click" />
             <Button Grid.Column="3" Content="Offene Schäden" Style="{StaticResource DashboardButton}"
                     VerticalAlignment="Bottom" Click="OffeneSchaeden_Click" />
-            <Button Grid.Column="4" Content="Zur Fuhrparkübersicht" Style="{StaticResource DashboardButton}"
-                    VerticalAlignment="Bottom" Click="Zurueck_Click" />
         </Grid>
 
         <!-- Datenstand (#218) und Status -->
