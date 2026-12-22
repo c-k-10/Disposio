@@ -29,7 +29,6 @@ namespace Disposio.Views
         private string? _meldung;
         // Alle zuletzt geladenen Fahrzeuge. Angezeigt werden davon die aktiven, auf Wunsch auch die inaktiven.
         private IReadOnlyList<Fahrzeug> _fahrzeuge = Array.Empty<Fahrzeug>();
-        private bool _inaktiveAnzeigen;
         // Aktueller Fahrer je Fahrzeug (F03) und offene Wartungstermine (F04). Fehlen sie, zeigt F01 trotzdem die Fahrzeuge.
         private IReadOnlyDictionary<long, string> _fahrerJeFahrzeug = new Dictionary<long, string>();
         private IReadOnlyList<Wartungstermin> _termine = Array.Empty<Wartungstermin>();
@@ -45,8 +44,11 @@ namespace Disposio.Views
         private IReadOnlyDictionary<long, List<Fahrzeugdokument>> _fristenJeFahrzeug = new Dictionary<long, List<Fahrzeugdokument>>();
         private bool _dokumenteGeladen;
         // Filter über der Tabelle (nur Anzeige, keine neue Abfrage).
-        private enum FilterArt { Alle, Handlungsbedarf, ImEinsatz }
+        private enum FilterArt { Alle, Verfuegbar, Belegt, NichtBereit, Inaktiv, Handlungsbedarf }
         private FilterArt _filter = FilterArt.Alle;
+        // #197: laufende Touren je Fahrzeug. Fehlt das (Fehler beim Laden), zählt nur der Status „Im Einsatz“ als belegt.
+        private IReadOnlyDictionary<long, FahrzeugBelegung> _belegung = new Dictionary<long, FahrzeugBelegung>();
+        private bool _belegungGeladen;
 
         public F01Fuhrpark(FirmenAnsichtKontext kontext)
         {
@@ -111,29 +113,19 @@ namespace Disposio.Views
                 _kontext.Oeffnen(ziel, eintrag.Parameter);
         }
 
-        // Filter „Alle / Handlungsbedarf / Im Einsatz“: immer genau einer ist gewählt.
+        // Filter (Variante C, tragen die Kennzahlen): immer genau einer ist gewählt.
         private void Filter_Click(object sender, RoutedEventArgs e)
         {
-            _filter = sender == FilterHandlungsbedarf ? FilterArt.Handlungsbedarf
-                : sender == FilterImEinsatz ? FilterArt.ImEinsatz
+            _filter = ReferenceEquals(sender, FilterHandlungsbedarf) ? FilterArt.Handlungsbedarf
+                : ReferenceEquals(sender, FilterVerfuegbar) ? FilterArt.Verfuegbar
+                : ReferenceEquals(sender, FilterBelegt) ? FilterArt.Belegt
+                : ReferenceEquals(sender, FilterNichtBereit) ? FilterArt.NichtBereit
+                : ReferenceEquals(sender, FilterInaktiv) ? FilterArt.Inaktiv
                 : FilterArt.Alle;
             Anzeigen();
         }
 
         private void Suche_TextChanged(object sender, TextChangedEventArgs e) => Anzeigen();
-
-        // #199: Leiste „Anstehendes“ führt zu den Gesamtübersichten.
-        private void FristenOeffnen_Click(object sender, RoutedEventArgs e)
-        {
-            if (!_schaltet)
-                _kontext.Oeffnen("F10");
-        }
-
-        private void SchaedenUebersicht_Click(object sender, RoutedEventArgs e)
-        {
-            if (!_schaltet)
-                _kontext.Oeffnen("F08");
-        }
 
         // Knöpfe in der Zeile erben die Zeile als DataContext, Einträge im Menü „Mehr“ tragen sie im Tag.
         private static FahrzeugZeile? ZeileVon(object sender) => sender switch
@@ -142,13 +134,6 @@ namespace Disposio.Views
             FrameworkElement { DataContext: FahrzeugZeile zeile } => zeile,
             _ => null
         };
-
-        private void InaktiveUmschalten_Click(object sender, RoutedEventArgs e)
-        {
-            _inaktiveAnzeigen = !_inaktiveAnzeigen;
-            Anzeigen();
-            StatusText.Text = Zusammenfassung();
-        }
 
         private async void AktivUmschalten_Click(object sender, RoutedEventArgs e)
         {
@@ -231,6 +216,7 @@ namespace Disposio.Views
                 _zusatzGeladen = await ZusatzLadenAsync(abbruch.Token);
                 _schaedenGeladen = await SchaedenLadenAsync(abbruch.Token);
                 _dokumenteGeladen = await DokumenteLadenAsync(abbruch.Token);
+                _belegungGeladen = await BelegungLadenAsync(abbruch.Token);
                 if (abbruch.IsCancellationRequested)
                     return;
 
@@ -240,7 +226,8 @@ namespace Disposio.Views
                     (_zusatzGeladen ? "" : " Fahrer und Wartungsstatus konnten nicht geladen werden.") +
                     (!_schaedenGeladen ? " Offene Schäden konnten nicht geladen werden."
                         : _schaedenGekuerzt ? $" Es gibt mehr als {SchadenRepository.MaximaleAnzahl} offene Schäden, die Zahlen sind deshalb unvollständig." : "") +
-                    (_dokumenteGeladen ? "" : " Dokumententermine konnten nicht geladen werden.");
+                    (_dokumenteGeladen ? "" : " Dokumententermine konnten nicht geladen werden.") +
+                    (_belegungGeladen ? "" : " Laufende Touren konnten nicht geladen werden, „belegt“ ist deshalb unvollständig.");
                 _meldung = null;
             }
             catch (OperationCanceledException) when (abbruch.IsCancellationRequested)
@@ -315,6 +302,22 @@ namespace Disposio.Views
             }
         }
 
+        // #197: laufende Touren je Fahrzeug. Ein Fehler hier soll die Fahrzeugliste nicht verhindern.
+        private async Task<bool> BelegungLadenAsync(CancellationToken abbruch)
+        {
+            try
+            {
+                _belegung = await _repository.BelegungLadenAsync(abbruch);
+                return true;
+            }
+            catch (Exception exception) when (exception is not UnauthorizedAccessException &&
+                !(exception is OperationCanceledException && abbruch.IsCancellationRequested))
+            {
+                _belegung = new Dictionary<long, FahrzeugBelegung>();
+                return false;
+            }
+        }
+
         // #199: alle Dokumente mit Ablaufdatum (wie F10) nach Fahrzeug gruppiert. Ein Fehler hier soll die
         // Fahrzeugliste nicht verhindern, deshalb false statt Ausnahme. Entzogene Rechte beenden aber die Sitzung.
         private async Task<bool> DokumenteLadenAsync(CancellationToken abbruch)
@@ -346,106 +349,13 @@ namespace Disposio.Views
                 : Array.Empty<Fahrzeugdokument>();
         }
 
-        // #199: Leiste „Anstehendes“. Zählt nur aktive Fahrzeuge, wie die Gesamtübersichten F10 und F08 standardmäßig.
-        private void AnstehendesAnzeigen(DateOnly heute)
-        {
-            var aktive = _fahrzeuge.Where(fahrzeug => fahrzeug.Aktiv).Select(fahrzeug => fahrzeug.Id).ToHashSet();
-            AnstehendBereich.Visibility = Visibility.Visible;
-
-            // #196 Gesamtzahl: aktive Fahrzeuge, aufgeteilt nach Fahrzeugtyp (Reihenfolge wie im Formular), dazu inaktive.
-            GesamtWert.Text = aktive.Count.ToString(CultureInfo.GetCultureInfo("de-DE"));
-            GesamtEinheit.Text = aktive.Count == 1 ? "aktives Fahrzeug" : "aktive Fahrzeuge";
-            List<string> reihenfolge = FahrzeugWerte.Fahrzeugtypen.ToList();
-            var typen = _fahrzeuge
-                .Where(fahrzeug => fahrzeug.Aktiv)
-                .GroupBy(fahrzeug => fahrzeug.Fahrzeugtyp)
-                .OrderBy(gruppe => reihenfolge.IndexOf(gruppe.Key) is int index && index >= 0 ? index : int.MaxValue)
-                .ThenBy(gruppe => gruppe.Key, StringComparer.CurrentCultureIgnoreCase)
-                .Select(gruppe => $"{gruppe.Count()} × {gruppe.Key}")
-                .ToList();
-            GesamtTypen.Text = typen.Count == 0 ? "Noch keine aktiven Fahrzeuge." : string.Join(" · ", typen);
-            int inaktiv = _fahrzeuge.Count - aktive.Count;
-            GesamtInaktiv.Text = inaktiv == 0 ? "" : inaktiv == 1 ? "Zusätzlich 1 inaktives Fahrzeug" : $"Zusätzlich {inaktiv} inaktive Fahrzeuge";
-            GesamtInaktiv.Visibility = inaktiv == 0 ? Visibility.Collapsed : Visibility.Visible;
-
-            // Dokumententermine
-            if (!_dokumenteGeladen)
-            {
-                AnstehendKarte(DokumenteKarte, DokumentePunkt, WartungsAmpel.KeinTermin);
-                DokumenteTitel.Text = "–";
-                DokumenteHinweis.Text = "Die Dokumententermine konnten nicht geladen werden.";
-            }
-            else
-            {
-                var dokumente = _fristenJeFahrzeug.Where(eintrag => aktive.Contains(eintrag.Key)).SelectMany(eintrag => eintrag.Value).ToList();
-                int abgelaufen = dokumente.Count(d => d.Frist(heute) == DokumentFrist.Abgelaufen);
-                int bald = dokumente.Count(d => d.Frist(heute) == DokumentFrist.LaeuftBaldAb);
-                AnstehendKarte(DokumenteKarte, DokumentePunkt,
-                    abgelaufen > 0 ? WartungsAmpel.Ueberfaellig : bald > 0 ? WartungsAmpel.BaldFaellig : WartungsAmpel.Geplant);
-                var teile = new List<string>();
-                if (abgelaufen > 0)
-                    teile.Add($"{abgelaufen} abgelaufen");
-                if (bald > 0)
-                    teile.Add(bald == 1 ? "1 läuft bald ab" : $"{bald} laufen bald ab");
-                DokumenteTitel.Text = teile.Count == 0 ? "Alles aktuell" : string.Join(" · ", teile);
-                Fahrzeugdokument? naechstes = dokumente
-                    .Where(d => d.TageBisAblauf(heute) >= 0)
-                    .OrderBy(d => d.Ablaufdatum)
-                    .FirstOrDefault();
-                DokumenteHinweis.Text = dokumente.Count == 0
-                    ? "Noch keine Dokumente mit Ablaufdatum erfasst."
-                    : naechstes?.Ablaufdatum is DateOnly datum
-                        ? $"Nächster Termin: {datum.ToString("dd.MM.yyyy", CultureInfo.GetCultureInfo("de-DE"))} · " +
-                          $"{naechstes.Art} ({KennzeichenVon(naechstes.FahrzeugId)})"
-                        : "Keine weiteren Termine.";
-            }
-
-            // Offene Schäden
-            if (!_schaedenGeladen)
-            {
-                AnstehendKarte(SchaedenKarte, SchaedenPunkt, WartungsAmpel.KeinTermin);
-                SchaedenTitel.Text = "–";
-                SchaedenHinweis.Text = "Die offenen Schäden konnten nicht geladen werden.";
-            }
-            else
-            {
-                var schaeden = _offeneSchaeden.Where(eintrag => aktive.Contains(eintrag.Key)).SelectMany(eintrag => eintrag.Value).ToList();
-                int nichtFahrbereit = schaeden.Count(schaden => schaden.Zerlegen().Fahrbereit == false);
-                int fahrzeuge = _offeneSchaeden.Count(eintrag => aktive.Contains(eintrag.Key) && eintrag.Value.Count > 0);
-                AnstehendKarte(SchaedenKarte, SchaedenPunkt,
-                    nichtFahrbereit > 0 ? WartungsAmpel.Ueberfaellig : schaeden.Count > 0 ? WartungsAmpel.BaldFaellig : WartungsAmpel.Geplant);
-                SchaedenTitel.Text = schaeden.Count == 0
-                    ? "Keine offenen Schäden"
-                    : (schaeden.Count == 1 ? "1 offen" : $"{schaeden.Count} offen") +
-                      (nichtFahrbereit > 0 ? $" · {nichtFahrbereit} nicht fahrbereit" : "");
-                SchaedenHinweis.Text = schaeden.Count == 0
-                    ? "Alle gemeldeten Schäden sind erledigt."
-                    : (fahrzeuge == 1 ? "Betrifft 1 Fahrzeug." : $"Betrifft {fahrzeuge} Fahrzeuge.") +
-                      (_schaedenGekuerzt ? " Die Zahlen sind unvollständig (sehr viele offene Schäden)." : "");
-            }
-        }
-
-        // Linker Rand und Punkt in Ampelfarbe, wie die Spalten in der Tabelle.
-        private static void AnstehendKarte(Border karte, Microsoft.UI.Xaml.Shapes.Ellipse punkt, WartungsAmpel ampel)
-        {
-            punkt.Fill = WartungsAmpelFarben.Pinsel(ampel);
-            karte.BorderBrush = WartungsAmpelFarben.Pinsel(ampel);
-        }
-
-        private string KennzeichenVon(long fahrzeugId) =>
-            _fahrzeuge.FirstOrDefault(fahrzeug => fahrzeug.Id == fahrzeugId)?.Kennzeichen ?? "unbekanntes Fahrzeug";
-
-        // Zeigt die geladenen Fahrzeuge an. Inaktive nur, wenn „Inaktive anzeigen“ gewählt ist.
-        // Reihenfolge: Handlungsbedarf zuerst (rot vor orange), dann nach Kennzeichen. Danach Filter und Suche.
+        // Zeigt die geladenen Fahrzeuge an. Die Filter über der Tabelle tragen die Kennzahlen (#196, #197):
+        // „Alle“ = Gesamtzahl einschließlich inaktiver. Reihenfolge: aktive vor inaktiven, Handlungsbedarf zuerst
+        // (rot vor orange), dann nach Kennzeichen. Danach Filter und Suche.
         private void Anzeigen()
         {
-            int inaktive = _fahrzeuge.Count(fahrzeug => !fahrzeug.Aktiv);
-            if (inaktive == 0)
-                _inaktiveAnzeigen = false;
-
             DateOnly heute = WartungsRegeln.Heute();
             var zeilen = _fahrzeuge
-                .Where(fahrzeug => fahrzeug.Aktiv || _inaktiveAnzeigen)
                 .Select(fahrzeug => new FahrzeugZeile(
                     fahrzeug,
                     _fahrerJeFahrzeug.TryGetValue(fahrzeug.Id, out string? fahrer) ? fahrer : null,
@@ -453,44 +363,58 @@ namespace Disposio.Views
                     heute,
                     _zusatzGeladen,
                     OffeneSchaedenVon(fahrzeug.Id),
-                    FristenVon(fahrzeug.Id)))
+                    FristenVon(fahrzeug.Id),
+                    _belegung.TryGetValue(fahrzeug.Id, out FahrzeugBelegung? belegung) ? belegung : null))
                 .OrderByDescending(zeile => zeile.Aktiv)
                 .ThenByDescending(zeile => zeile.Prioritaet)
                 .ThenBy(zeile => zeile.Kennzeichen, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
 
-            int handlungsbedarf = zeilen.Count(zeile => zeile.Aktiv && zeile.Prioritaet > 0);
-            int imEinsatz = zeilen.Count(zeile => zeile.Aktiv && zeile.Status == "Im Einsatz");
-            FilterAlle.Content = $"Alle ({zeilen.Count})";
-            FilterHandlungsbedarf.Content = $"Handlungsbedarf ({handlungsbedarf})";
-            FilterImEinsatz.Content = $"Im Einsatz ({imEinsatz})";
+            bool Passt(FahrzeugZeile zeile, FilterArt filter) => filter switch
+            {
+                FilterArt.Verfuegbar => zeile.Verfuegbarkeit == FahrzeugVerfuegbarkeit.Verfuegbar,
+                FilterArt.Belegt => zeile.Verfuegbarkeit == FahrzeugVerfuegbarkeit.Belegt,
+                FilterArt.NichtBereit => zeile.Verfuegbarkeit == FahrzeugVerfuegbarkeit.NichtEinsatzbereit,
+                FilterArt.Inaktiv => zeile.Verfuegbarkeit == FahrzeugVerfuegbarkeit.Inaktiv,
+                FilterArt.Handlungsbedarf => zeile.Aktiv && zeile.Prioritaet > 0,
+                _ => true
+            };
+            int Anzahl(FilterArt filter) => zeilen.Count(zeile => Passt(zeile, filter));
+
+            FilterAlle.Content = $"Alle {zeilen.Count}";
+            FilterVerfuegbar.Content = $"Verfügbar {Anzahl(FilterArt.Verfuegbar)}";
+            FilterBelegt.Content = $"Belegt {Anzahl(FilterArt.Belegt)}" + (_belegungGeladen ? "" : " (unvollständig)");
+            FilterNichtBereit.Content = $"Nicht bereit {Anzahl(FilterArt.NichtBereit)}";
+            FilterInaktiv.Content = $"Inaktiv {Anzahl(FilterArt.Inaktiv)}";
+            FilterHandlungsbedarf.Content = $"Handlungsbedarf {Anzahl(FilterArt.Handlungsbedarf)}";
+            FilterInaktiv.Visibility = Anzahl(FilterArt.Inaktiv) > 0 || _filter == FilterArt.Inaktiv ? Visibility.Visible : Visibility.Collapsed;
             FilterAlle.IsChecked = _filter == FilterArt.Alle;
+            FilterVerfuegbar.IsChecked = _filter == FilterArt.Verfuegbar;
+            FilterBelegt.IsChecked = _filter == FilterArt.Belegt;
+            FilterNichtBereit.IsChecked = _filter == FilterArt.NichtBereit;
+            FilterInaktiv.IsChecked = _filter == FilterArt.Inaktiv;
             FilterHandlungsbedarf.IsChecked = _filter == FilterArt.Handlungsbedarf;
-            FilterImEinsatz.IsChecked = _filter == FilterArt.ImEinsatz;
 
             string suche = SuchBox.Text.Trim();
             var sichtbar = zeilen
-                .Where(zeile => _filter switch
-                {
-                    FilterArt.Handlungsbedarf => zeile.Aktiv && zeile.Prioritaet > 0,
-                    FilterArt.ImEinsatz => zeile.Aktiv && zeile.Status == "Im Einsatz",
-                    _ => true
-                })
+                .Where(zeile => Passt(zeile, _filter))
                 .Where(zeile => suche.Length == 0 || zeile.Suchtext.Contains(suche, StringComparison.CurrentCultureIgnoreCase))
                 .ToList();
             FahrzeugListe.ItemsSource = sichtbar;
-            AnstehendesAnzeigen(heute);
-
-            InaktiveButton.Visibility = inaktive > 0 ? Visibility.Visible : Visibility.Collapsed;
-            InaktiveButton.Content = _inaktiveAnzeigen ? "Inaktive ausblenden" : $"Inaktive anzeigen ({inaktive})";
 
             LeerText.Text = _fahrzeuge.Count == 0
                 ? "Noch keine Fahrzeuge angelegt. Legen Sie das erste Fahrzeug mit „+ Fahrzeug anlegen“ an."
-                : zeilen.Count == 0
-                    ? "Alle Fahrzeuge sind inaktiv. Mit „Inaktive anzeigen“ sehen Sie sie wieder."
-                    : _filter == FilterArt.Handlungsbedarf && suche.Length == 0
-                        ? "Kein Fahrzeug hat gerade Handlungsbedarf."
-                        : "Kein Fahrzeug passt zu Filter und Suche.";
+                : suche.Length > 0
+                    ? "Kein Fahrzeug passt zu Filter und Suche."
+                    : _filter switch
+                    {
+                        FilterArt.Handlungsbedarf => "Kein Fahrzeug hat gerade Handlungsbedarf.",
+                        FilterArt.Verfuegbar => "Gerade ist kein Fahrzeug verfügbar.",
+                        FilterArt.Belegt => "Gerade ist kein Fahrzeug auf Tour.",
+                        FilterArt.NichtBereit => "Alle aktiven Fahrzeuge sind einsatzbereit.",
+                        FilterArt.Inaktiv => "Es gibt keine inaktiven Fahrzeuge.",
+                        _ => "Kein Fahrzeug passt zum Filter."
+                    };
             LeerText.Visibility = sichtbar.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -542,6 +466,9 @@ namespace Disposio.Views
         public Visibility AnzeigeSichtbarkeit { get; }
     }
 
+    // #197: Verfügbarkeit eines Fahrzeugs. Belegt = auf laufender Tour oder Status „Im Einsatz“.
+    public enum FahrzeugVerfuegbarkeit { Verfuegbar, Belegt, NichtEinsatzbereit, Inaktiv }
+
     // Eine Tabellenzeile mit fertig formatierten Texten. Die XAML-Vorlage bindet mit {x:Bind Name} daran.
     public sealed class FahrzeugZeile
     {
@@ -551,7 +478,7 @@ namespace Disposio.Views
         // naechsterTermin: dringendster offener Wartungstermin (null = keiner). zusatzGeladen = Fahrer/Wartung geladen.
         // offeneSchaeden bzw. fristen (Dokumente mit Ablaufdatum): null = nicht geladen, leer = keine.
         public FahrzeugZeile(Fahrzeug fahrzeug, string? fahrer, Wartungstermin? naechsterTermin, DateOnly heute, bool zusatzGeladen,
-            IReadOnlyList<Schaden>? offeneSchaeden, IReadOnlyList<Fahrzeugdokument>? fristen)
+            IReadOnlyList<Schaden>? offeneSchaeden, IReadOnlyList<Fahrzeugdokument>? fristen, FahrzeugBelegung? belegung)
         {
             Id = fahrzeug.Id;
             Aktiv = fahrzeug.Aktiv;
@@ -563,8 +490,55 @@ namespace Disposio.Views
                 : fahrzeug.Aufbau;
             ModellZeile = $"{fahrzeug.Hersteller} {fahrzeug.Modell} · {fahrzeug.Fahrzeugtyp} · {aufbau}";
             Fahrer = fahrer is null ? (zusatzGeladen ? "Kein Fahrer zugeordnet" : "Fahrer unbekannt") : $"Fahrer: {fahrer}";
-            // Bei einem inaktiven Fahrzeug zählt sein letzter Status nicht mehr.
-            Status = fahrzeug.Aktiv ? fahrzeug.Status : "Inaktiv";
+            // #197 Verfügbarkeit. Bei einem inaktiven Fahrzeug zählt sein letzter Status nicht mehr. Reihenfolge:
+            // auf Tour (belegt) vor Wartung/Gesperrt/nicht fahrbereit (nicht einsatzbereit) vor verfügbar.
+            bool wegenSchadenNichtFahrbereit = offeneSchaeden?.Any(schaden => schaden.Zerlegen().Fahrbereit == false) == true;
+            string status = fahrzeug.Status.ToLowerInvariant();
+            if (!fahrzeug.Aktiv)
+            {
+                Verfuegbarkeit = FahrzeugVerfuegbarkeit.Inaktiv;
+                Status = "Inaktiv";
+                StatusDetail = "";
+            }
+            else if (belegung is not null)
+            {
+                Verfuegbarkeit = FahrzeugVerfuegbarkeit.Belegt;
+                Status = "Belegt";
+                StatusDetail = belegung.Bis is string bis ? $"Tour {belegung.Tournummer} · bis {bis}" : $"Tour {belegung.Tournummer}";
+            }
+            else if (status.Contains("einsatz"))
+            {
+                Verfuegbarkeit = FahrzeugVerfuegbarkeit.Belegt;
+                Status = "Belegt";
+                StatusDetail = "Status „Im Einsatz“";
+            }
+            else if (status.Contains("wartung") || status.Contains("gesperrt"))
+            {
+                Verfuegbarkeit = FahrzeugVerfuegbarkeit.NichtEinsatzbereit;
+                Status = fahrzeug.Status;
+                StatusDetail = "Nicht einsatzbereit";
+            }
+            else if (wegenSchadenNichtFahrbereit)
+            {
+                Verfuegbarkeit = FahrzeugVerfuegbarkeit.NichtEinsatzbereit;
+                Status = "Nicht fahrbereit";
+                StatusDetail = "Wegen Schaden";
+            }
+            else
+            {
+                Verfuegbarkeit = FahrzeugVerfuegbarkeit.Verfuegbar;
+                Status = "Verfügbar";
+                StatusDetail = "";
+            }
+            StatusDetailSichtbarkeit = StatusDetail.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            VerfuegbarkeitFarbe = Verfuegbarkeit switch
+            {
+                FahrzeugVerfuegbarkeit.Verfuegbar => WartungsAmpelFarben.Pinsel(WartungsAmpel.Geplant),
+                FahrzeugVerfuegbarkeit.Belegt => Application.Current.Resources.TryGetValue("AccentBrush", out object akzent) && akzent is SolidColorBrush pinsel
+                    ? pinsel
+                    : WartungsAmpelFarben.Pinsel(WartungsAmpel.Geplant),
+                _ => WartungsAmpelFarben.Pinsel(WartungsAmpel.KeinTermin)
+            };
             Deckkraft = fahrzeug.Aktiv ? 1 : 0.55;
             AktivUmschaltenText = fahrzeug.Aktiv ? "Inaktiv setzen" : "Aktivieren";
             BearbeitenBeschreibung = $"Fahrzeug {fahrzeug.Kennzeichen} bearbeiten";
@@ -577,7 +551,7 @@ namespace Disposio.Views
             AktivUmschaltenBeschreibung = fahrzeug.Aktiv
                 ? $"Fahrzeug {fahrzeug.Kennzeichen} inaktiv setzen"
                 : $"Fahrzeug {fahrzeug.Kennzeichen} aktivieren";
-            Suchtext = $"{fahrzeug.Kennzeichen} {fahrzeug.Hersteller} {fahrzeug.Modell} {fahrzeug.Fahrzeugtyp} {fahrzeug.Aufbau} {fahrer} {fahrzeug.Abteilung}";
+            Suchtext = $"{fahrzeug.Kennzeichen} {fahrzeug.Hersteller} {fahrzeug.Modell} {fahrzeug.Fahrzeugtyp} {fahrzeug.Aufbau} {fahrer} {fahrzeug.Abteilung} {belegung?.Tournummer}";
 
             var zustand = new List<ZustandEintrag>();
             bool unbekannt = false;
@@ -660,6 +634,10 @@ namespace Disposio.Views
         public string ModellZeile { get; }
         public string Fahrer { get; }
         public string Status { get; }
+        public string StatusDetail { get; }
+        public Visibility StatusDetailSichtbarkeit { get; }
+        public FahrzeugVerfuegbarkeit Verfuegbarkeit { get; }
+        public SolidColorBrush VerfuegbarkeitFarbe { get; }
         public double Deckkraft { get; }
         public string AktivUmschaltenText { get; }
         public IReadOnlyList<ZustandEintrag> Zustand { get; }
