@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 
 namespace Disposio.Models;
 
@@ -36,6 +37,15 @@ public sealed record SendungUebersicht(
     public long? FahrzeugId { get; init; }
     public bool TourBearbeitbar { get; init; }
     public string? TourStatus { get; init; }
+
+    /// <summary>Gespeicherter Preis der Sendung (US-36, Migration 027). Null = ohne Preis (ältere Sendung).</summary>
+    public decimal? PreisNetto { get; init; }
+    public decimal? PreisBrutto { get; init; }
+
+    /// <summary>„542,96 € netto“ oder „ohne Preis“ für Karten und Details in D02 (#286).</summary>
+    public string PreisText => PreisNetto is decimal netto
+        ? $"{netto.ToString("C", CultureInfo.GetCultureInfo("de-DE"))} netto"
+        : "ohne Preis";
 
     /// <summary>Die Referenz, die der Kunde kennt. Ohne Kundenreferenz die eigene Auftragsnummer.</summary>
     public string Referenz => string.IsNullOrWhiteSpace(Kundenreferenz) ? Auftragsnummer : Kundenreferenz!;

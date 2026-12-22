@@ -28,6 +28,7 @@ namespace Disposio.Views
 
         private readonly FirmenAnsichtKontext _kontext;
         private readonly AbteilungskennzahlenRepository _repository = new();
+        private readonly UmsatzRepository _umsatz = new();
         private readonly TextBlock[] _werte;
         private readonly Border[] _balken;
         private readonly TextBlock[] _tage;
@@ -140,6 +141,7 @@ namespace Disposio.Views
                 _daten = daten;
                 _stand = DateTime.Now;
                 Anzeigen(daten);
+                _ = UmsatzAnzeigenAsync(von, bis, abbruch.Token);
                 AktualisiertText.Text = $"{DatenStand.Zuletzt(_stand.Value)} · Zeitraum {Datum(von)} bis {Datum(bis)}";
                 ZeitraumHinweisAktualisieren();
                 Ausfall(null);
@@ -225,6 +227,38 @@ namespace Disposio.Views
         }
 
         // ---- Anzeigen ----
+
+        // US-36 #287: Umsatz der Abteilung im selben Zeitraum. Ein Fehler hier lässt die Kennzahlen stehen.
+        private async Task UmsatzAnzeigenAsync(DateOnly von, DateOnly bis, CancellationToken abbruch)
+        {
+            UmsatzAnzeige.Hinweis(UmsatzInhalt, "Umsatz wird geladen …");
+            try
+            {
+                UmsatzAuswertung? umsatz = await _umsatz.AbteilungLadenAsync(von, bis, abbruch);
+                if (abbruch.IsCancellationRequested)
+                    return;
+                if (umsatz is null)
+                    UmsatzAnzeige.Hinweis(UmsatzInhalt, "Ohne zugeordnete Abteilung gibt es keinen Umsatz.");
+                else
+                    UmsatzAnzeige.Fuellen(UmsatzInhalt, umsatz);
+            }
+            catch (OperationCanceledException) when (abbruch.IsCancellationRequested)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+                _kontext.ZugriffBeenden();
+            }
+            catch (UmsatzNichtVerfuegbarException fehler)
+            {
+                UmsatzAnzeige.Hinweis(UmsatzInhalt, fehler.Message, fehler: true);
+            }
+            catch (Exception)
+            {
+                if (!abbruch.IsCancellationRequested)
+                    UmsatzAnzeige.Hinweis(UmsatzInhalt, "Der Umsatz konnte nicht geladen werden. Bitte versuchen Sie es erneut.", fehler: true);
+            }
+        }
 
         private void Anzeigen(Abteilungskennzahlen d)
         {
