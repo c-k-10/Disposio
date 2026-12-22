@@ -28,6 +28,7 @@ namespace Disposio.Views
         {
             InitializeComponent();
             _kontext = kontext;
+            kontext.ZurueckErlaubt = () => !_speichert;
             _fahrzeugId = kontext.Parameter is long fahrzeugId ? fahrzeugId : null;
 
             Fuellen(KlasseBox, FahrzeugWerte.Fahrzeugtypen);
@@ -172,10 +173,11 @@ namespace Disposio.Views
                 TemperaturBox.Text = "";
         }
 
+        // Wie „Zurück“: Eingaben verwerfen und dorthin zurück, wo man herkam (z. B. F01 oder F11).
         private void Abbrechen_Click(object sender, RoutedEventArgs e)
         {
             if (!_speichert)
-                _kontext.Oeffnen("F01");
+                _kontext.Zurueck();
         }
 
         private async void Speichern_Click(object sender, RoutedEventArgs e)

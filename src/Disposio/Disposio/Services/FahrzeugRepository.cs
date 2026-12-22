@@ -16,6 +16,7 @@ public interface IFahrzeugRepository
     Task<Fahrzeug> AnlegenAsync(FahrzeugEntwurf entwurf, CancellationToken cancellationToken = default);
     Task<Fahrzeug> AendernAsync(long fahrzeugId, FahrzeugEntwurf entwurf, CancellationToken cancellationToken = default);
     Task<bool> AktivSetzenAsync(long fahrzeugId, bool aktiv, CancellationToken cancellationToken = default);
+    Task<IReadOnlyDictionary<long, FahrzeugBelegung>> BelegungLadenAsync(CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -63,6 +64,35 @@ public sealed class FahrzeugRepository : IFahrzeugRepository
         }
 
         return fahrzeuge;
+    }
+
+    // #197: Fahrzeuge, die gerade auf einer offenen Tour sind (wie „belegt“ in der Disposition): Tour nicht
+    // abgeschlossen/beendet/storniert und entweder „Unterwegs“ oder ihr Zeitraum läuft gerade. Je Fahrzeug die früheste.
+    private const string BelegungQuery = """
+        SELECT DISTINCT ON (t.fahrzeug_id) t.fahrzeug_id, t.tournummer,
+               to_char(t.endzeit AT TIME ZONE 'Europe/Berlin', 'DD.MM. HH24:MI')
+        FROM public.tour t
+        JOIN public.fahrzeug f ON f.fahrzeug_id = t.fahrzeug_id AND f.unternehmen_id = $1::bigint
+        WHERE t.unternehmen_id = $1::bigint
+          AND lower(t.status) NOT SIMILAR TO '%(abgeschlossen|beendet|storniert)%'
+          AND (lower(t.status) = 'unterwegs' OR (t.startzeit <= now() AND t.endzeit > now()))
+        ORDER BY t.fahrzeug_id, t.startzeit
+        """;
+
+    /// <summary>
+    /// #197: Welche Fahrzeuge gerade belegt sind (auf einer laufenden Tour), mit Tournummer und geplantem Ende.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<long, FahrzeugBelegung>> BelegungLadenAsync(CancellationToken cancellationToken = default)
+    {
+        FirmenZugriff zugriff = await AuthService.FirmenZugriffPruefenAsync(Rolle, cancellationToken);
+        var rows = await _client.Value.QueryAsync(BelegungQuery, new string?[] { Text(zugriff.UnternehmenId) }, cancellationToken);
+        var belegung = new Dictionary<long, FahrzeugBelegung>();
+        foreach (var row in rows)
+        {
+            long fahrzeugId = long.Parse(Required(row, 0), CultureInfo.InvariantCulture);
+            belegung[fahrzeugId] = new FahrzeugBelegung(fahrzeugId, row[1] ?? "", row[2]);
+        }
+        return belegung;
     }
 
     /// <summary>Ein Fahrzeug für das Formular „Bearbeiten“. Null, wenn es nicht (mehr) zur Firma gehört.</summary>
@@ -346,6 +376,9 @@ public sealed class FahrzeugRepository : IFahrzeugRepository
     private static string Required(string?[] row, int index) => row[index]
         ?? throw new InvalidOperationException("In einem Pflichtfeld der Datenbank fehlt ein Wert.");
 }
+
+/// <summary>#197: Ein Fahrzeug auf einer laufenden Tour. Bis = geplantes Tourende („22.12. 14:30“), falls bekannt.</summary>
+public sealed record FahrzeugBelegung(long FahrzeugId, string Tournummer, string? Bis);
 
 /// <summary>Eine verständliche Meldung statt des technischen PostgreSQL-Fehlers.</summary>
 public sealed class FahrzeugKennzeichenVergebenException : Exception

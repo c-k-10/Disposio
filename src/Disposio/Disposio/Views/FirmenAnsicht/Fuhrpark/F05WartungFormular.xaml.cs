@@ -40,6 +40,7 @@ namespace Disposio.Views
         {
             InitializeComponent();
             _kontext = kontext;
+            kontext.ZurueckErlaubt = () => !_speichert;
             _start = kontext.Parameter as WartungFormularStart
                 ?? new WartungFormularStart(WartungFormularModus.TerminPlanen, null, null);
 
@@ -136,10 +137,11 @@ namespace Disposio.Views
                 KilometerBox.Text = fahrzeug.Kilometerstand.ToString("N0", Deutsch);
         }
 
+        // Wie „Zurück“: Eingaben verwerfen und dorthin zurück, wo man herkam (meist F04 mit dem damaligen Filter).
         private void Abbrechen_Click(object sender, RoutedEventArgs e)
         {
             if (!_speichert)
-                _kontext.Oeffnen("F04", _start.FahrzeugId);
+                _kontext.Zurueck();
         }
 
         private async void Speichern_Click(object sender, RoutedEventArgs e)

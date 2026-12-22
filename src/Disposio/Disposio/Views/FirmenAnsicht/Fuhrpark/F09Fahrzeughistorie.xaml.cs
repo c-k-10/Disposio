@@ -57,8 +57,6 @@ namespace Disposio.Views
 
         private void OffeneSchaeden_Click(object sender, RoutedEventArgs e) => _kontext.Oeffnen("F08");
 
-        private void Zurueck_Click(object sender, RoutedEventArgs e) => _kontext.Oeffnen("F01");
-
         // ---- Laden ----
 
         private async Task LadenAsync()

@@ -64,8 +64,6 @@ namespace Disposio.Views
 
         private async void NeuLaden_Click(object sender, RoutedEventArgs e) => await LadenAsync();
 
-        private void Zurueck_Click(object sender, RoutedEventArgs e) => _kontext.Oeffnen("F01");
-
         private async Task LadenAsync()
         {
             if (_kontext.IstVorschau)
