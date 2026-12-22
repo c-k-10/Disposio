@@ -105,6 +105,49 @@
                     <HyperlinkButton x:Name="BackToDashboardLink" Content="Admin-Dashboard"
                                      Click="BackToDashboard_Click" Padding="0" VerticalAlignment="Center"
                                      Visibility="Collapsed" Foreground="{StaticResource AccentBrush}" FontSize="14" />
+                    <!-- Benachrichtigungen (US-10): rote Zahl = ungelesene, Glocke rot bei „nicht fahrbereit“.
+                         Klick öffnet die Liste. Code: FirmenAnsicht.Benachrichtigungen.cs -->
+                    <Button x:Name="GlockeButton" Style="{StaticResource DashboardButton}" Height="40" MinHeight="0"
+                            Padding="10,0" Visibility="Collapsed" AutomationProperties.Name="Benachrichtigungen"
+                            ToolTipService.ToolTip="Benachrichtigungen">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon x:Name="GlockeSymbol" Glyph="&#xEA8F;" FontSize="16" />
+                            <Border x:Name="GlockeZahl" Visibility="Collapsed" MinWidth="20" Height="20" CornerRadius="10"
+                                    Padding="6,0" VerticalAlignment="Center" Background="{StaticResource LateBrush}">
+                                <TextBlock x:Name="GlockeZahlText" FontSize="12" FontWeight="SemiBold" Foreground="White"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                        </StackPanel>
+                        <Button.Flyout>
+                            <Flyout x:Name="GlockeFlyout" Placement="BottomEdgeAlignedRight" Opening="GlockeFlyout_Opening">
+                                <Grid Width="380" RowSpacing="8">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Benachrichtigungen" FontSize="16" FontWeight="SemiBold"
+                                               VerticalAlignment="Center" />
+                                    <HyperlinkButton x:Name="AlleGelesenLink" Grid.Column="1" Content="Alle gelesen"
+                                                     Padding="4,0" Click="AlleGelesen_Click" Visibility="Collapsed" />
+                                    <TextBlock x:Name="GlockeHinweis" Grid.Row="1" Grid.ColumnSpan="2" Text=""
+                                               Style="{StaticResource HinweisText}" TextWrapping="Wrap" Visibility="Collapsed" />
+                                    <TextBlock x:Name="GlockeLeerText" Grid.Row="2" Grid.ColumnSpan="2"
+                                               Text="Keine offenen Benachrichtigungen." Style="{StaticResource HinweisText}"
+                                               Visibility="Collapsed" />
+                                    <ScrollViewer Grid.Row="3" Grid.ColumnSpan="2" MaxHeight="460"
+                                                  VerticalScrollBarVisibility="Auto">
+                                        <StackPanel x:Name="GlockeListe" Spacing="2" />
+                                    </ScrollViewer>
+                                </Grid>
+                            </Flyout>
+                        </Button.Flyout>
+                    </Button>
                     <!-- Farbe der App: runder Punkt, Klick öffnet die Farbauswahl. Die Wahl wird gespeichert. -->
                     <Button x:Name="FarbButton" Style="{StaticResource DashboardButton}" Width="40" Height="40"
                             MinHeight="0" Padding="0" ToolTipService.ToolTip="Farbe der App wählen"

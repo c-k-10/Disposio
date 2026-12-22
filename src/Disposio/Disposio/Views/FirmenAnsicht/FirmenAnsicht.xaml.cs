@@ -103,6 +103,7 @@ namespace Disposio.Views
 
             UpdateAccountDisplay();
             WinstonEinrichten();
+            BenachrichtigungenEinrichten();
             Open(StartId());
         }
 
@@ -173,6 +174,7 @@ namespace Disposio.Views
         {
             _returningToLogin = true;
             WinstonBeenden();
+            BenachrichtigungenBeenden();
             BenutzerSitzung.Abmelden();
             MenuPanel.Children.Clear();
             ViewHost.Child = null;
@@ -197,6 +199,7 @@ namespace Disposio.Views
             BenutzerSitzung.FirmenzugangBeenden();
             _returningToLogin = true;
             WinstonBeenden();
+            BenachrichtigungenBeenden();
             var appearance = new DashboardAppearance { AccentHex = _accentHex, IsLight = _isLight };
             if (Frame is Frame frame && ReferenceEquals(frame.Content, this) && frame.Navigate(typeof(DashboardAnsicht), appearance))
                 frame.BackStack.Clear();
