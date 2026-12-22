@@ -137,17 +137,17 @@ public sealed class FahrerzuordnungRepository : IFahrerzuordnungRepository
                 SELECT p.fahrer_id, p.fahrzeug_id, now(), $4::text FROM pruefung p
                 RETURNING zuordnung_id
             ), protokoll AS (
-                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id)
+                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id, rolle)
                 SELECT CASE WHEN $5::bigint IS NULL THEN 'Entwicklungsansicht' ELSE 'Benutzer' END,
                        'Fahrer zugeordnet', 'Gespeichert', p.name || ' → Fahrzeug ' || p.kennzeichen,
-                       p.unternehmen_id, p.abteilung_id, $5::bigint
+                       p.unternehmen_id, p.abteilung_id, $5::bigint, $6::varchar
                 FROM pruefung p
             )
             SELECT zuordnung_id FROM neu
             """;
 
         await SchreibenAsync(query,
-            new[] { Text(fahrzeugId), Text(fahrerId), Text(zugriff.UnternehmenId), text, BenutzerId() },
+            new[] { Text(fahrzeugId), Text(fahrerId), Text(zugriff.UnternehmenId), text, BenutzerId(), zugriff.Rolle },
             "Das Fahrzeug ist nicht mehr verfügbar oder hat schon einen Fahrer, oder den Fahrer gibt es nicht mehr. " +
             "Bitte laden Sie die Ansicht neu.",
             cancellationToken);
@@ -189,17 +189,17 @@ public sealed class FahrerzuordnungRepository : IFahrerzuordnungRepository
                 SELECT n.fahrer_id, a.fahrzeug_id, now(), $4::text FROM alt a, neuer_fahrer n
                 RETURNING zuordnung_id
             ), protokoll AS (
-                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id)
+                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id, rolle)
                 SELECT CASE WHEN $5::bigint IS NULL THEN 'Entwicklungsansicht' ELSE 'Benutzer' END,
                        'Fahrer gewechselt', 'Gespeichert', 'Fahrzeug ' || a.kennzeichen || ': ' || a.name || ' → ' || n.name,
-                       a.unternehmen_id, a.abteilung_id, $5::bigint
+                       a.unternehmen_id, a.abteilung_id, $5::bigint, $6::varchar
                 FROM alt a, neuer_fahrer n
             )
             SELECT zuordnung_id FROM neu
             """;
 
         await SchreibenAsync(query,
-            new[] { Text(zuordnungId), Text(neuerFahrerId), Text(zugriff.UnternehmenId), text, BenutzerId() },
+            new[] { Text(zuordnungId), Text(neuerFahrerId), Text(zugriff.UnternehmenId), text, BenutzerId(), zugriff.Rolle },
             "Die Zuordnung wurde inzwischen geändert oder beendet, oder den Fahrer gibt es nicht mehr. " +
             "Bitte laden Sie die Ansicht neu.",
             cancellationToken);
@@ -220,11 +220,11 @@ public sealed class FahrerzuordnungRepository : IFahrerzuordnungRepository
                   AND f.fahrzeug_id = z.fahrzeug_id AND f.unternehmen_id = $2::bigint
                 RETURNING z.zuordnung_id, z.fahrer_id, f.kennzeichen, f.unternehmen_id, f.abteilung_id
             ), protokoll AS (
-                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id)
+                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id, rolle)
                 SELECT CASE WHEN $3::bigint IS NULL THEN 'Entwicklungsansicht' ELSE 'Benutzer' END,
                        'Fahrerzuordnung beendet', 'Gespeichert',
                        trim(concat_ws(' ', b.vorname, b.nachname)) || ' → Fahrzeug ' || e.kennzeichen,
-                       e.unternehmen_id, e.abteilung_id, $3::bigint
+                       e.unternehmen_id, e.abteilung_id, $3::bigint, $4::varchar
                 FROM beendet e
                 JOIN public.fahrer fa ON fa.fahrer_id = e.fahrer_id
                 JOIN public.benutzer b ON b.benutzer_id = fa.benutzer_id
@@ -232,7 +232,7 @@ public sealed class FahrerzuordnungRepository : IFahrerzuordnungRepository
             SELECT zuordnung_id FROM beendet
             """;
         var rows = await _client.Value.QueryAsync(query,
-            new[] { Text(zuordnungId), Text(zugriff.UnternehmenId), BenutzerId() }, cancellationToken);
+            new[] { Text(zuordnungId), Text(zugriff.UnternehmenId), BenutzerId(), zugriff.Rolle }, cancellationToken);
         return rows.Count == 1;
     }
 

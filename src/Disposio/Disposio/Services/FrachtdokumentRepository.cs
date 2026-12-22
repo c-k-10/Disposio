@@ -110,9 +110,9 @@ public sealed class FrachtdokumentRepository
             SELECT $4, $5, $6, $7, $8::bigint, $3::bigint, a.auftrag_id, NULLIF($9, '') FROM a
             RETURNING dokument_id
         ), protokoll AS (
-            INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, benutzer_id, tour_id)
+            INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, benutzer_id, tour_id, rolle)
             SELECT 'Benutzer', 'Dokument zugeordnet', 'Gespeichert',
-                   $4 || ' „' || $5 || '“ zu Sendung ' || a.auftragsnummer, $1::bigint, $3::bigint, a.tour_id
+                   $4 || ' „' || $5 || '“ zu Sendung ' || a.auftragsnummer, $1::bigint, $3::bigint, a.tour_id, $10::varchar
             FROM a, d
         )
         SELECT dokument_id FROM d
@@ -134,9 +134,9 @@ public sealed class FrachtdokumentRepository
                                 AND (to_jsonb(alt) ->> 'ersetzt_durch_id')::bigint = d.dokument_id)
             RETURNING d.dateireferenz, d.dokumentart, d.dateiname, a.auftragsnummer
         ), protokoll AS (
-            INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, benutzer_id)
+            INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, benutzer_id, rolle)
             SELECT 'Benutzer', 'Dokument entfernt', 'Gespeichert',
-                   d.dokumentart || ' „' || d.dateiname || '“ von Sendung ' || d.auftragsnummer, $1::bigint, $3::bigint
+                   d.dokumentart || ' „' || d.dateiname || '“ von Sendung ' || d.auftragsnummer, $1::bigint, $3::bigint, $4::varchar
             FROM d
         )
         SELECT dateireferenz FROM d
@@ -165,10 +165,10 @@ public sealed class FrachtdokumentRepository
             WHERE d.dokument_id = alt.dokument_id
             RETURNING d.dokument_id
         ), protokoll AS (
-            INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, benutzer_id)
+            INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, benutzer_id, rolle)
             SELECT 'Benutzer', 'Dokument ersetzt', 'Gespeichert',
                    alt.dokumentart || ' „' || alt.dateiname || '“ ersetzt durch „' || $4 || '“ bei Sendung ' || alt.auftragsnummer,
-                   $1::bigint, $3::bigint
+                   $1::bigint, $3::bigint, $9::varchar
             FROM alt, neu
         )
         SELECT neu.dokument_id FROM neu, markiert
@@ -262,7 +262,7 @@ public sealed class FrachtdokumentRepository
             ?? throw new UnauthorizedAccessException("Bitte melden Sie sich erneut an.");
         var rows = await _client.Value.QueryAsync(EntfernenQuery, new string?[]
         {
-            Text(zugriff.UnternehmenId), Text(dokumentId), Text(benutzer.Id)
+            Text(zugriff.UnternehmenId), Text(dokumentId), Text(benutzer.Id), zugriff.Rolle
         }, cancellationToken);
         if (rows.Count != 1)
             throw new ArgumentException("Das Dokument gibt es nicht mehr oder es stammt aus der Fahrer-App und kann nicht entfernt werden.");
@@ -296,7 +296,7 @@ public sealed class FrachtdokumentRepository
             rows = await _client.Value.QueryAsync(ErsetzenQuery, new string?[]
             {
                 Text(zugriff.UnternehmenId), Text(alt.Id), Text(benutzer.Id), name, adresse, mime,
-                inhalt.LongLength.ToString(CultureInfo.InvariantCulture), (bemerkung ?? "").Trim()
+                inhalt.LongLength.ToString(CultureInfo.InvariantCulture), (bemerkung ?? "").Trim(), zugriff.Rolle
             }, cancellationToken);
         }
         catch (NeonSqlException fehler) when (fehler.Code == "42703")
@@ -358,7 +358,7 @@ public sealed class FrachtdokumentRepository
         var rows = await _client.Value.QueryAsync(ZuordnenQuery, new string?[]
         {
             Text(zugriff.UnternehmenId), Text(auftragId), Text(benutzer.Id), art, name, adresse, mime,
-            inhalt.LongLength.ToString(CultureInfo.InvariantCulture), (bemerkung ?? "").Trim()
+            inhalt.LongLength.ToString(CultureInfo.InvariantCulture), (bemerkung ?? "").Trim(), zugriff.Rolle
         }, cancellationToken);
         if (rows.Count != 1)
         {

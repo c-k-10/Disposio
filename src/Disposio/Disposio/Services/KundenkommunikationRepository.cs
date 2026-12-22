@@ -250,15 +250,15 @@ public sealed class KundenkommunikationRepository
             RETURNING nachricht_id, uebersetzungsstatus
         ), protokoll AS (
             INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, kanal, empfaenger, versandtext,
-                                                 unternehmen_id, benutzer_id, tour_id, vorschlag_id, freigabe_id)
+                                                 unternehmen_id, benutzer_id, tour_id, vorschlag_id, freigabe_id, rolle)
             SELECT 'Benutzer', 'Kundeninformation freigegeben', 'Versand simuliert',
                    'Verspätungsinfo zu Sendung ' || v.auftragsnummer, 'E-Mail', $4, 'Betreff: ' || $5 || E'\n\n' || $6,
-                   v.unternehmen_id, $3::bigint, v.tour_id, fg.vorschlag_id, fg.freigabe_id
+                   v.unternehmen_id, $3::bigint, v.tour_id, fg.vorschlag_id, fg.freigabe_id, $11::varchar
             FROM v, fg
             UNION ALL
             SELECT 'Benutzer', 'Fahrerinformation freigegeben', 'Gesendet',
                    'Verspätungsinfo an den Fahrer (Chat)', 'Fahrer-App', v.fahrer, COALESCE(NULLIF($8, ''), $7),
-                   v.unternehmen_id, $3::bigint, v.tour_id, fg.vorschlag_id, fg.freigabe_id
+                   v.unternehmen_id, $3::bigint, v.tour_id, fg.vorschlag_id, fg.freigabe_id, $11::varchar
             FROM v, fg
         )
         SELECT n.nachricht_id, n.uebersetzungsstatus FROM n
@@ -283,10 +283,10 @@ public sealed class KundenkommunikationRepository
             RETURNING freigabe_id, vorschlag_id
         ), protokoll AS (
             INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, benutzer_id,
-                                                 tour_id, vorschlag_id, freigabe_id)
+                                                 tour_id, vorschlag_id, freigabe_id, rolle)
             SELECT 'Benutzer', 'Verspätungsvorschlag verworfen', 'Gespeichert',
                    'Sendung ' || v.auftragsnummer || ' · Grund: ' || $4, v.unternehmen_id, $3::bigint, v.tour_id,
-                   fg.vorschlag_id, fg.freigabe_id
+                   fg.vorschlag_id, fg.freigabe_id, $6::varchar
             FROM v, fg
         )
         SELECT freigabe_id FROM fg
@@ -472,7 +472,7 @@ public sealed class KundenkommunikationRepository
         var rows = await _client.Value.QueryAsync(FreigebenQuery, new string?[]
         {
             Text(zugriff.UnternehmenId), Text(f.Id), Text(benutzer.Id), empfaenger, betreff, kundentext,
-            deutsch, ziel ?? "", f.Fahrersprache, f.Textversion.ToString(CultureInfo.InvariantCulture)
+            deutsch, ziel ?? "", f.Fahrersprache, f.Textversion.ToString(CultureInfo.InvariantCulture), zugriff.Rolle
         }, cancellationToken);
         if (rows.Count != 1)
             throw new ArgumentException("Der Vorschlag wurde inzwischen geändert oder schon entschieden. Bitte „Aktualisieren“.");
@@ -492,7 +492,7 @@ public sealed class KundenkommunikationRepository
         var rows = await _client.Value.QueryAsync(VerwerfenQuery, new string?[]
         {
             Text(zugriff.UnternehmenId), Text(vorschlagId), Text(benutzer.Id), text,
-            textversion.ToString(CultureInfo.InvariantCulture)
+            textversion.ToString(CultureInfo.InvariantCulture), zugriff.Rolle
         }, cancellationToken);
         if (rows.Count != 1)
             throw new ArgumentException("Der Vorschlag wurde inzwischen geändert oder schon entschieden. Bitte „Aktualisieren“.");

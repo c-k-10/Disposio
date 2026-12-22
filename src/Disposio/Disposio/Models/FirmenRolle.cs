@@ -54,12 +54,39 @@ public static class FirmenRollenKatalog
     {
         FirmenRolle.Disponent => "Sendungen, Touren, Karte, Kommunikation, Dokumente",
         FirmenRolle.Fuhrparkmanager => "Fahrzeuge, Fahrerzuordnung, Wartung, Dokumente",
-        FirmenRolle.Abteilungsleiter => "Übersicht, Kennzahlen, Fahrzeuge bearbeiten (nicht anlegen), Meldungen, Aktionsprotokoll",
+        FirmenRolle.Abteilungsleiter => "Alle Aufgaben des Disponenten, dazu Übersicht, Kennzahlen, Fahrzeuge bearbeiten (nicht anlegen), Meldungen, Aktionsprotokoll",
         FirmenRolle.Inhaber => "Kennzahlen und Berichte lesen",
         FirmenRolle.Kundenadmin => "Benutzer und Passwort-Richtlinien",
         FirmenRolle.Fahrer => "Status, GPS, Chat, Belege, Tank- und Schadensmeldungen in der Fahrer-App",
         _ => throw new ArgumentOutOfRangeException(nameof(rolle))
     };
+
+    /// <summary>
+    /// Rollen, deren Rechte eine Rolle zusätzlich mitbringt. Der Abteilungsleiter darf alles,
+    /// was ein Disponent darf (US-17 / #220). Weitere Fälle bekommen hier genau eine Zeile.
+    /// </summary>
+    public static IReadOnlyList<FirmenRolle> Eingeschlossen(FirmenRolle rolle) => rolle switch
+    {
+        FirmenRolle.Abteilungsleiter => new[] { FirmenRolle.Disponent },
+        _ => Array.Empty<FirmenRolle>()
+    };
+
+    /// <summary>
+    /// Die eigenen Rollen plus alle Rollen, die sie einschließen. Die eigenen Rollen bleiben vorne,
+    /// damit Menü und Startansicht weiter mit der eigentlichen Rolle beginnen.
+    /// </summary>
+    public static IReadOnlyList<FirmenRolle> MitEingeschlossenen(IEnumerable<FirmenRolle> rollen)
+    {
+        var eigene = rollen.ToArray();
+        return eigene.Concat(eigene.SelectMany(Eingeschlossen)).Distinct().ToArray();
+    }
+
+    /// <summary>
+    /// Alle Rollen, die die Rechte der angegebenen Rolle haben: zuerst sie selbst, danach jede Rolle, die sie
+    /// einschließt. Die Reihenfolge entscheidet, welche Rolle im Aktionsprotokoll steht, wenn ein Konto beide hat.
+    /// </summary>
+    public static IReadOnlyList<FirmenRolle> BerechtigteRollen(FirmenRolle rolle) =>
+        Alle.Where(andere => Eingeschlossen(andere).Contains(rolle)).Prepend(rolle).Distinct().ToArray();
 
     /// <summary>
     /// Wandelt die Rollennamen aus der Datenbank in Firmenrollen um. Unbekannte Namen

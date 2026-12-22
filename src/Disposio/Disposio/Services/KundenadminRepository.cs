@@ -145,9 +145,9 @@ public sealed class KundenadminRepository
                 SELECT b.benutzer_id, r.rollen_id FROM neuer_benutzer b CROSS JOIN firmenrolle r
                 RETURNING benutzer_id
             ), protokoll AS (
-                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, benutzer_id)
+                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, benutzer_id, rolle)
                 SELECT $10, 'Benutzer angelegt', 'Gespeichert', $3::text || ' · Rolle ' || r.bezeichnung,
-                       $5::bigint, $11::bigint
+                       $5::bigint, $11::bigint, $14::varchar
                 FROM neue_zuordnung CROSS JOIN firmenrolle r
             )
             SELECT benutzer_id FROM neue_zuordnung
@@ -163,7 +163,7 @@ public sealed class KundenadminRepository
             eingaben.Vorname, eingaben.Nachname, eingaben.Email, hash, Text(firmaId),
             eingaben.AbteilungId is long abteilung ? Text(abteilung) : null,
             eingaben.Sprache, eingaben.Aktiv ? "true" : "false", Text(eingaben.RollenId),
-            akteurArt, akteurId, TextArray(VergebbareRollen), authId
+            akteurArt, akteurId, TextArray(VergebbareRollen), authId, ProtokollRolle()
         };
 
         IReadOnlyList<string?[]> rows;
@@ -236,18 +236,18 @@ public sealed class KundenadminRepository
                 FROM public.benutzer_rolle br JOIN public.rolle r ON r.rollen_id = br.rollen_id
                 WHERE br.benutzer_id = $1::bigint
             ), rollenwechsel AS (
-                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, benutzer_id)
+                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, benutzer_id, rolle)
                 SELECT $10, 'Rolle geändert', 'Gespeichert',
                        $5::text || ' · ' || COALESCE(v.bezeichnung, 'keine Rolle') || ' → ' || r.bezeichnung,
-                       $2::bigint, $11::bigint
+                       $2::bigint, $11::bigint, $13::varchar
                 FROM geaendert CROSS JOIN firmenrolle r CROSS JOIN rolle_vorher v
                 WHERE v.bezeichnung IS DISTINCT FROM r.bezeichnung
             ), protokoll AS (
-                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, benutzer_id)
+                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, benutzer_id, rolle)
                 SELECT $10, 'Benutzer bearbeitet', 'Gespeichert',
                        $5::text || ' · Rolle ' || r.bezeichnung ||
                        CASE WHEN $8::boolean THEN ' · aktiv' ELSE ' · deaktiviert' END,
-                       $2::bigint, $11::bigint
+                       $2::bigint, $11::bigint, $13::varchar
                 FROM geaendert CROSS JOIN firmenrolle r
             )
             SELECT benutzer_id FROM geaendert
@@ -258,7 +258,7 @@ public sealed class KundenadminRepository
             Text(benutzerId), Text(firmaId), eingaben.Vorname, eingaben.Nachname, eingaben.Email,
             eingaben.AbteilungId is long abteilung ? Text(abteilung) : null,
             eingaben.Sprache, eingaben.Aktiv ? "true" : "false", Text(eingaben.RollenId),
-            akteurArt, akteurId, TextArray(VergebbareRollen)
+            akteurArt, akteurId, TextArray(VergebbareRollen), ProtokollRolle()
         };
 
         var rows = await SchreibenAsync(query, parameters, cancellationToken);
@@ -283,16 +283,16 @@ public sealed class KundenadminRepository
                 WHERE benutzer_id = $1::bigint AND unternehmen_id = $2::bigint
                 RETURNING benutzer_id, email
             ), protokoll AS (
-                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, benutzer_id)
+                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, benutzer_id, rolle)
                 SELECT $4, CASE WHEN $3::boolean THEN 'Konto aktiviert' ELSE 'Konto deaktiviert' END,
-                       'Gespeichert', g.email, $2::bigint, $5::bigint
+                       'Gespeichert', g.email, $2::bigint, $5::bigint, $6::varchar
                 FROM geaendert g
             )
             SELECT benutzer_id FROM geaendert
             """;
         var (akteurArt, akteurId) = Akteur();
         var rows = await _client.Value.QueryAsync(query,
-            new string?[] { Text(benutzerId), Text(firmaId), aktiv ? "true" : "false", akteurArt, akteurId },
+            new string?[] { Text(benutzerId), Text(firmaId), aktiv ? "true" : "false", akteurArt, akteurId, ProtokollRolle() },
             cancellationToken);
         if (rows.Count != 1)
             throw new InvalidOperationException("Das Konto wurde nicht gefunden. Bitte die Liste neu laden.");
@@ -355,12 +355,12 @@ public sealed class KundenadminRepository
                   FROM ziel z JOIN public.berechtigung b ON b.berechtigung_id = ANY($3::bigint[])
                   RETURNING rollen_id
               ), protokoll AS (
-                  INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, benutzer_id)
+                  INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, benutzer_id, rolle)
                   SELECT $4, 'Rolle angelegt', 'Gespeichert',
                          $1::text || ' · Berechtigungen: ' ||
                          (SELECT string_agg(b.schluessel, ', ' ORDER BY b.schluessel) FROM public.berechtigung b
                           WHERE b.berechtigung_id = ANY($3::bigint[])),
-                         $2::bigint, $5::bigint
+                         $2::bigint, $5::bigint, $6::varchar
                   FROM ziel
               )
               SELECT rollen_id FROM ziel
@@ -395,12 +395,12 @@ public sealed class KundenadminRepository
                   ON CONFLICT DO NOTHING
                   RETURNING rollen_id
               ), protokoll AS (
-                  INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, benutzer_id)
+                  INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, benutzer_id, rolle)
                   SELECT $4, 'Rolle bearbeitet', 'Gespeichert',
                          CASE WHEN v.bezeichnung <> $1::text THEN v.bezeichnung || ' → ' || $1::text ELSE $1::text END
                          || COALESCE(' · hinzugefügt: ' || h.liste, '')
                          || COALESCE(' · entfernt: ' || w.liste, ''),
-                         $2::bigint, $5::bigint
+                         $2::bigint, $5::bigint, $7::varchar
                   FROM ziel CROSS JOIN vorher v CROSS JOIN hinzu h CROSS JOIN weg w
               )
               SELECT rollen_id FROM ziel
@@ -412,6 +412,8 @@ public sealed class KundenadminRepository
         };
         if (rolleId is long id)
             parameters.Add(Text(id));
+        // Danach die Rolle fürs Aktionsprotokoll: $6 beim Anlegen, $7 beim Bearbeiten (#222).
+        parameters.Add(ProtokollRolle());
 
         IReadOnlyList<string?[]> rows;
         try
@@ -439,15 +441,15 @@ public sealed class KundenadminRepository
                   AND NOT EXISTS (SELECT 1 FROM public.benutzer_rolle br WHERE br.rollen_id = r.rollen_id)
                 RETURNING r.rollen_id, r.bezeichnung
             ), protokoll AS (
-                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, benutzer_id)
-                SELECT $3, 'Rolle gelöscht', 'Gespeichert', g.bezeichnung, $2::bigint, $4::bigint
+                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, benutzer_id, rolle)
+                SELECT $3, 'Rolle gelöscht', 'Gespeichert', g.bezeichnung, $2::bigint, $4::bigint, $5::varchar
                 FROM geloescht g
             )
             SELECT rollen_id FROM geloescht
             """;
         var (akteurArt, akteurId) = Akteur();
         var rows = await _client.Value.QueryAsync(query,
-            new string?[] { Text(rolleId), Text(firmaId), akteurArt, akteurId }, cancellationToken);
+            new string?[] { Text(rolleId), Text(firmaId), akteurArt, akteurId, ProtokollRolle() }, cancellationToken);
         if (rows.Count == 1)
             return;
 
@@ -481,9 +483,9 @@ public sealed class KundenadminRepository
                 WHERE unternehmen_id = $1::bigint
                 RETURNING unternehmen_id
             ), protokoll AS (
-                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, benutzer_id)
+                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, benutzer_id, rolle)
                 SELECT $4, 'Passwort-Richtlinie geändert', 'Gespeichert',
-                       'Mindestlänge ' || $2::integer || ' · ' || $3::text, $1::bigint, $5::bigint
+                       'Mindestlänge ' || $2::integer || ' · ' || $3::text, $1::bigint, $5::bigint, $6::varchar
                 FROM geaendert
             )
             SELECT unternehmen_id FROM geaendert
@@ -493,7 +495,7 @@ public sealed class KundenadminRepository
             new string?[]
             {
                 Text(firmaId), richtlinie.Mindestlaenge.ToString(CultureInfo.InvariantCulture),
-                richtlinie.RegelnAlsText(), akteurArt, akteurId
+                richtlinie.RegelnAlsText(), akteurArt, akteurId, ProtokollRolle()
             },
             cancellationToken);
         if (rows.Count != 1)
@@ -587,6 +589,13 @@ public sealed class KundenadminRepository
         var benutzer = BenutzerSitzung.AktuellerBenutzer;
         return benutzer is null ? ("Entwicklungsansicht", null) : ("Benutzer", Text(benutzer.Id));
     }
+
+    // Rolle fürs Aktionsprotokoll (#222). ZugriffPruefenAsync lässt hier nur Kundenadmins durch. Beim Admin-Zugang
+    // und in der Entwicklungsansicht bleibt sie leer: Diese Einträge sind über benutzer_id bzw. akteur_art erkennbar.
+    private static string? ProtokollRolle() =>
+        BenutzerSitzung.Firmenzugang is null && BenutzerSitzung.AktuellerBenutzer is not null
+            ? FirmenRollenKatalog.DatenbankName(FirmenRolle.Kundenadmin)
+            : null;
 
     // ── Hilfen ───────────────────────────────────────────────────────────────────────
 

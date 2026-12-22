@@ -62,3 +62,20 @@ Server-/Netzwerkfehler und leere Speditionsliste. API-Anfragen wurden im Test
 abgefangen; es wurden keine echten Sendungen angelegt. Desktop- und
 Mobilansicht zusätzlich visuell geprüft. Safari/Firefox und der echte
 Serverversand wurden nicht geprüft.
+
+## Online mit Team-Passwort
+
+Adresse: <https://disposio.netlify.app> (Netlify-Projekt `disposio`, Konto von Niklas).
+Vor der ganzen Seite fragt `netlify/edge-functions/passwort.js` nach dem Team-Passwort. Der Benutzername ist egal.
+
+Das Passwort steht nur bei Netlify, **nie im Repository**: Manage → Keys and secrets → Add a key →
+`WEBSITE_PW`, mindestens 12 Zeichen. Fehlt es, bleibt die Seite zu.
+
+Hochladen, auch nach jeder Änderung am Passwort, im Ordner `src/Disposio.web`:
+
+```powershell
+npx netlify-cli deploy --prod --no-build --dir . --site 0ffa57cc-12a2-4139-92dd-474543d6f103
+```
+
+Nicht geschützt sind die Download-Seite (nötig für Updates) und die Neon Function `sendung`.
+Bitte nur erfundene Daten eintragen: Die Seite hat noch kein Impressum und keine Datenschutzerklärung.

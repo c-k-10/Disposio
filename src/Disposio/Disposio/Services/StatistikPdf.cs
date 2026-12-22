@@ -71,8 +71,9 @@ public static class StatistikPdf
     /// <summary>
     /// Eine A4-Seite (595 × 842 Punkte, Ursprung unten links) mit den Standardschriften Helvetica und
     /// Helvetica-Bold. Texte werden in Windows-1252 kodiert, damit Umlaute, ß und € richtig erscheinen.
+    /// Internal, damit auch der Kennzahlenbericht des Abteilungsleiters (AbteilungskennzahlenPdf, L05) ihn nutzt.
     /// </summary>
-    private sealed class PdfSeite
+    internal sealed class PdfSeite
     {
         private static readonly Encoding WinAnsi = WinAnsiKodierung();
         private readonly StringBuilder _inhalt = new();

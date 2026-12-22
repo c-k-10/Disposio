@@ -14,13 +14,18 @@ namespace Disposio.Views
 {
     /// <summary>
     /// Aktionsprotokoll als Tabelle: Datum/Uhrzeit, Wer, (Firma), Aktion, Details. Nur lesen.
-    /// Wird an zwei Stellen benutzt: K05 in der Firmenansicht (eigene Firma) und im Dashboard (alle Firmen).
+    /// Wird an drei Stellen benutzt: K05 in der Firmenansicht (eigene Firma), L06 des Abteilungsleiters
+    /// (nur eigene Abteilung, mit Ergebnis/Versandstatus) und im Dashboard (alle Firmen).
     /// Farben und Stile kommen von der Seite, die die Ansicht zeigt, damit Hell/Dunkel und Akzentfarbe passen.
     /// </summary>
     public sealed class AktionsprotokollAnsicht : UserControl
     {
         private readonly ProtokollRepository _repository = new();
         private readonly bool _alleFirmen;
+        // L06: nur Einträge der eigenen Abteilung.
+        private readonly bool _nurAbteilung;
+        // Wann zuletzt erfolgreich geladen wurde (#218).
+        private DateTime? _stand;
         private readonly Func<string, object> _ressource;
         private readonly Action _zugriffBeenden;
         private readonly List<ProtokollEintrag> _eintraege = new();
@@ -36,13 +41,37 @@ namespace Disposio.Views
         /// <param name="alleFirmen">true im Dashboard: alle Firmen und die Spalte Firma.</param>
         /// <param name="ressource">Liest einen Brush oder Style der Seite, zum Beispiel „TextBrush“.</param>
         /// <param name="zugriffBeenden">Wird aufgerufen, wenn die Berechtigung fehlt. Die Seite meldet dann ab.</param>
-        public AktionsprotokollAnsicht(bool alleFirmen, Func<string, object> ressource, Action zugriffBeenden)
+        /// <param name="nurAbteilung">true in L06: nur Einträge der Abteilung des Abteilungsleiters.</param>
+        public AktionsprotokollAnsicht(bool alleFirmen, Func<string, object> ressource, Action zugriffBeenden,
+            bool nurAbteilung = false)
         {
             _alleFirmen = alleFirmen;
+            _nurAbteilung = nurAbteilung;
             _ressource = ressource;
             _zugriffBeenden = zugriffBeenden;
 
             var root = new StackPanel { Spacing = 18 };
+
+            // L06: wie in L01/L05 eine Leiste, die den Bereich nennt.
+            if (nurAbteilung)
+            {
+                root.Children.Add(new Border
+                {
+                    Background = Brush("InputBrush"),
+                    BorderBrush = Brush("AccentBrush"),
+                    BorderThickness = new Thickness(4, 0, 0, 0),
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(18, 12, 18, 12),
+                    Child = new TextBlock
+                    {
+                        Text = "Ihr Bereich: Aktionen mit Fahrzeugen und Touren Ihrer Abteilung sowie von Konten Ihrer Abteilung. " +
+                               "Einträge anderer Abteilungen sind ausgeblendet.",
+                        FontSize = 15,
+                        TextWrapping = TextWrapping.Wrap,
+                        Foreground = Brush("TextBrush")
+                    }
+                });
+            }
 
             // Filter wie in K01: Suchbegriff, Aktion (und im Dashboard die Firma). Gefiltert wird in der geladenen Liste.
             _suchBox = new TextBox
@@ -139,8 +168,12 @@ namespace Disposio.Views
             {
                 IReadOnlyList<ProtokollEintrag> neue = _alleFirmen
                     ? await _repository.AlleLadenAsync(_eintraege.Count)
-                    : await _repository.FirmaLadenAsync(_eintraege.Count);
+                    : _nurAbteilung
+                        ? await _repository.AbteilungLadenAsync(_eintraege.Count)
+                        : await _repository.FirmaLadenAsync(_eintraege.Count);
                 _eintraege.AddRange(neue);
+                _stand = DateTime.Now;
+                _ladeText.Foreground = Brush("MutedTextBrush");
                 _mehrButton.Visibility = neue.Count == ProtokollRepository.Seitengroesse ? Visibility.Visible : Visibility.Collapsed;
                 AuswahlFuellen(_aktionBox, _eintraege.Select(eintrag => eintrag.Aktion));
                 if (_firmaBox is not null)
@@ -151,11 +184,21 @@ namespace Disposio.Views
             {
                 _zugriffBeenden();
             }
+            catch (KeineAbteilungException exception)
+            {
+                // L06 ohne Abteilung: klar sagen, warum nichts angezeigt wird (#219).
+                _ladeText.Text = exception.Message;
+                _tabelleHost.Child = null;
+            }
             catch (Exception exception)
             {
+                // #219: Fehler in Rot. Schon geladene Einträge bleiben stehen, mit ihrem Stand.
+                _ladeText.Foreground = FehlerBrush();
                 _ladeText.Text = exception is InvalidOperationException
                     ? exception.Message
-                    : "Das Protokoll konnte nicht geladen werden. Prüfe die Verbindung.";
+                    : _stand is DateTime stand && _eintraege.Count > 0
+                        ? $"Das Protokoll konnte nicht weiter geladen werden. Angezeigt werden die Einträge von {DatenStand.Zeitpunkt(stand)}. Prüfe die Verbindung."
+                        : "Das Protokoll konnte nicht geladen werden. Prüfe die Verbindung.";
                 if (_eintraege.Count == 0)
                 {
                     var retry = new Button { Content = "Erneut laden", Style = (Style)_ressource("DashboardButton") };
@@ -185,9 +228,10 @@ namespace Disposio.Views
                 (firma is null || eintrag.Firma == firma)).ToArray();
 
             _tabelleHost.Child = Tabelle(treffer);
-            _ladeText.Text = treffer.Length == _eintraege.Count
+            _ladeText.Text = (treffer.Length == _eintraege.Count
                 ? $"{_eintraege.Count} Einträge, neueste zuerst"
-                : $"{treffer.Length} von {_eintraege.Count} Einträgen";
+                : $"{treffer.Length} von {_eintraege.Count} Einträgen")
+                + (_stand is DateTime stand ? $" · {DatenStand.Zuletzt(stand)}" : "");
         }
 
         private UIElement Tabelle(IReadOnlyList<ProtokollEintrag> eintraege)
@@ -248,6 +292,24 @@ namespace Disposio.Views
         // ── Kleine Bausteine (wie in FirmenAnsicht.Kundenadmin.cs) ─────────────────────────
 
         private SolidColorBrush Brush(string key) => (SolidColorBrush)_ressource(key);
+
+        // Die Firmenansicht hat ErrorBrush, das Dashboard nur LateBrush. Fehlt beides, bleibt es bei Rot.
+        private SolidColorBrush FehlerBrush()
+        {
+            foreach (string key in new[] { "ErrorBrush", "LateBrush" })
+            {
+                try
+                {
+                    if (_ressource(key) is SolidColorBrush brush)
+                        return brush;
+                }
+                catch (Exception)
+                {
+                    // Schlüssel gibt es auf dieser Seite nicht: nächsten versuchen.
+                }
+            }
+            return new SolidColorBrush(Microsoft.UI.Colors.Red);
+        }
 
         private TextBlock Zelle(string text, bool kopf) => new()
         {

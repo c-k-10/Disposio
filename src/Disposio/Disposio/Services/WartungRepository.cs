@@ -116,11 +116,11 @@ public sealed class WartungRepository : IWartungRepository
                 SELECT $3::text, $4::date, $5::text, 0, NULL, $6::integer, 'Geplant', fz.fahrzeug_id FROM fz
                 RETURNING wartung_id
             ), protokoll AS (
-                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id)
+                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id, rolle)
                 SELECT CASE WHEN $7::bigint IS NULL THEN 'Entwicklungsansicht' ELSE 'Benutzer' END,
                        'Wartungstermin angelegt', 'Gespeichert',
                        $3::text || ' am ' || to_char($4::date, 'DD.MM.YYYY') || ' · Fahrzeug ' || fz.kennzeichen,
-                       fz.unternehmen_id, fz.abteilung_id, $7::bigint
+                       fz.unternehmen_id, fz.abteilung_id, $7::bigint, $8::varchar
                 FROM fz
             )
             SELECT wartung_id FROM neu
@@ -128,7 +128,7 @@ public sealed class WartungRepository : IWartungRepository
         var rows = await _client.Value.QueryAsync(query, new[]
         {
             Text(entwurf.FahrzeugId), Text(zugriff.UnternehmenId), entwurf.Wartungsart, Text(entwurf.Termin), bemerkung,
-            entwurf.FaelligBeiKm is int km ? Text(km) : null, BenutzerId()
+            entwurf.FaelligBeiKm is int km ? Text(km) : null, BenutzerId(), zugriff.Rolle
         }, cancellationToken);
 
         if (rows.Count != 1)
@@ -207,12 +207,12 @@ public sealed class WartungRepository : IWartungRepository
                 WHERE f.fahrzeug_id = fz.fahrzeug_id AND f.kilometerstand < $6::integer
                 RETURNING f.fahrzeug_id
             ), protokoll AS (
-                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id)
+                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id, rolle)
                 SELECT CASE WHEN $11::bigint IS NULL THEN 'Entwicklungsansicht' ELSE 'Benutzer' END,
                        'Wartung eingetragen', 'Gespeichert',
                        e.wartungsart || ' am ' || to_char($5::date, 'DD.MM.YYYY') || ' · Fahrzeug ' || fz.kennzeichen
                            || ' · ' || $6::integer || ' km',
-                       fz.unternehmen_id, fz.abteilung_id, $11::bigint
+                       fz.unternehmen_id, fz.abteilung_id, $11::bigint, $12::varchar
                 FROM ergebnis e, fz
             )
             SELECT wartung_id FROM ergebnis
@@ -225,7 +225,7 @@ public sealed class WartungRepository : IWartungRepository
             durchfuehrung.Kosten.ToString(CultureInfo.InvariantCulture), bemerkung,
             durchfuehrung.Folgetermin is DateOnly termin ? Text(termin) : null,
             durchfuehrung.FolgeterminBeiKm is int km ? Text(km) : null,
-            BenutzerId()
+            BenutzerId(), zugriff.Rolle
         }, cancellationToken);
 
         if (rows.Count != 1)
@@ -246,17 +246,17 @@ public sealed class WartungRepository : IWartungRepository
                   AND f.fahrzeug_id = w.fahrzeug_id AND f.unternehmen_id = $2::bigint
                 RETURNING w.wartung_id, w.wartungsart, w.datum, f.kennzeichen, f.unternehmen_id, f.abteilung_id
             ), protokoll AS (
-                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id)
+                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id, rolle)
                 SELECT CASE WHEN $3::bigint IS NULL THEN 'Entwicklungsansicht' ELSE 'Benutzer' END,
                        'Wartungstermin entfernt', 'Gespeichert',
                        e.wartungsart || ' am ' || to_char(e.datum, 'DD.MM.YYYY') || ' · Fahrzeug ' || e.kennzeichen,
-                       e.unternehmen_id, e.abteilung_id, $3::bigint
+                       e.unternehmen_id, e.abteilung_id, $3::bigint, $4::varchar
                 FROM entfernt e
             )
             SELECT wartung_id FROM entfernt
             """;
         var rows = await _client.Value.QueryAsync(query,
-            new[] { Text(wartungId), Text(zugriff.UnternehmenId), BenutzerId() }, cancellationToken);
+            new[] { Text(wartungId), Text(zugriff.UnternehmenId), BenutzerId(), zugriff.Rolle }, cancellationToken);
         return rows.Count == 1;
     }
 

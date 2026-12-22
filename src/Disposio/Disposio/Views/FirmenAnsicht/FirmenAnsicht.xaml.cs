@@ -81,9 +81,10 @@ namespace Disposio.Views
                 return;
 
             // Vorschau und Admin-Zugang zeigen alle Büro-Rollen, ein Firmenkonto nur seine eigenen.
+            // Dazu kommen eingeschlossene Rollen: Ein Abteilungsleiter sieht auch den Disponenten-Bereich (#220).
             IEnumerable<FirmenRolle> rollen = BenutzerSitzung.IstFirmenVorschau || BenutzerSitzung.Firmenzugang is not null
                 ? FirmenRollenKatalog.Alle
-                : BenutzerSitzung.AktuellerBenutzer?.FirmenRollen ?? Array.Empty<FirmenRolle>();
+                : FirmenRollenKatalog.MitEingeschlossenen(BenutzerSitzung.AktuellerBenutzer?.FirmenRollen ?? Array.Empty<FirmenRolle>());
             _rollen = rollen.Where(rolle => rolle != FirmenRolle.Fahrer).ToArray();
             _eigeneRollen = EigeneRollenDerSitzung();
             // Gesperrte Firma: keine eigenen Rollen, nur die Statistik. Der Admin-Zugang sieht weiter alles.
@@ -410,10 +411,11 @@ namespace Disposio.Views
             "D09" => "\uE8BD",                            // Nachricht
             "D10" => "\uE715",                            // Mail
             "D11" => "\uE8A5",                            // Dokument
-            "D15" or "L03" => "\uE7BA",                   // Meldung
+            "D15" or "L03" or "F08" => "\uE7BA",          // Meldung
             "F01" or "L02" => "\uE804",                   // Fahrzeug
             "F03" => "\uE77B",                            // Fahrer
             "F04" => "\uE90F",                            // Wartung
+            "F10" => "\uE787",                            // Kalender (Fristen & Termine)
             "G02" or "L05" => "\uE9D2",                   // Kennzahlen
             "K01" => "\uE716",                            // Benutzer
             "K06" => "\uE902",                            // Abteilungen

@@ -320,9 +320,9 @@ public sealed class SendungRepository
                 UNION ALL
                 SELECT auftrag_id, auftragsnummer, 'Sendung bearbeitet' FROM geaendert
             ), protokoll AS (
-                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id)
+                INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id, rolle)
                 SELECT CASE WHEN $2::bigint IS NULL THEN 'Entwicklungsansicht' ELSE 'Benutzer' END,
-                       r.aktion, 'Gespeichert', 'Sendung ' || r.auftragsnummer, $1::bigint, NULL, $2::bigint
+                       r.aktion, 'Gespeichert', 'Sendung ' || r.auftragsnummer, $1::bigint, NULL, $2::bigint, $7::varchar
                 FROM ergebnis r
             )
             SELECT auftrag_id FROM ergebnis
@@ -335,7 +335,8 @@ public sealed class SendungRepository
             auftragJson,
             kundeJson,
             e.KundeId is long kundeId ? Text(kundeId) : null,
-            id is long auftragId ? Text(auftragId) : null
+            id is long auftragId ? Text(auftragId) : null,
+            zugriff.Rolle                                   // $7 Rolle fürs Aktionsprotokoll (#222)
         };
 
         try
