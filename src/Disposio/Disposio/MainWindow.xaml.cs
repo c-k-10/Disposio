@@ -41,9 +41,12 @@ namespace Disposio
         /// Färbt die Windows-Titelleiste (mit Minimieren/Maximieren/Schließen) passend zur App:
         /// hell weiß, dunkel wie die obere Leiste der App. So gibt es im Dark Mode keinen weißen Balken mehr.
         /// </summary>
-        public static void TitelleisteFaerben(bool hell)
+        public static void TitelleisteFaerben(bool hell) => TitelleisteFaerben(_aktuell, hell);
+
+        /// <summary>Dasselbe für ein anderes Fenster der App, z. B. das Einstellungsfenster.</summary>
+        public static void TitelleisteFaerben(Window? fenster, bool hell)
         {
-            if (_aktuell?.AppWindow?.TitleBar is not { } leiste)
+            if (fenster?.AppWindow?.TitleBar is not { } leiste)
                 return;
             try
             {

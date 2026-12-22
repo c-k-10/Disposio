@@ -3,6 +3,7 @@
     x:Class="Disposio.Views.FirmenAnsicht"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Disposio.Views"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d"
@@ -68,16 +69,6 @@
                                Foreground="{StaticResource MutedTextBrush}" />
                 </StackPanel>
 
-                <!-- Konto: Name und Rollen in einer grauen Statuszeile wie in der Fahrer-App -->
-                <Border x:Name="AccountPanel" Grid.Column="3" Style="{StaticResource StatusZeile}"
-                        Padding="12,6" VerticalAlignment="Center" MaxWidth="420">
-                    <StackPanel Spacing="0">
-                        <TextBlock x:Name="AccountNameText" FontSize="13" FontWeight="SemiBold"
-                                   TextTrimming="CharacterEllipsis" Foreground="{StaticResource TextBrush}" />
-                        <TextBlock x:Name="AccountRoleText" FontSize="12" TextTrimming="CharacterEllipsis"
-                                   Foreground="{StaticResource MutedTextBrush}" />
-                    </StackPanel>
-                </Border>
 
                 <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
                     <!-- Winston, der KI-Co-Disponent (FA-15): öffnet die Seitenleiste rechts. Nur für Disponenten sichtbar.
@@ -104,6 +95,49 @@
                     <HyperlinkButton x:Name="BackToDashboardLink" Content="Admin-Dashboard"
                                      Click="BackToDashboard_Click" Padding="0" VerticalAlignment="Center"
                                      Visibility="Collapsed" Foreground="{StaticResource AccentBrush}" FontSize="14" />
+                    <!-- Benachrichtigungen (US-10): rote Zahl = ungelesene, Glocke rot bei „nicht fahrbereit“.
+                         Klick öffnet die Liste. Code: FirmenAnsicht.Benachrichtigungen.cs -->
+                    <Button x:Name="GlockeButton" Style="{StaticResource DashboardButton}" Height="40" MinHeight="0"
+                            Padding="10,0" Visibility="Collapsed" AutomationProperties.Name="Benachrichtigungen"
+                            ToolTipService.ToolTip="Benachrichtigungen">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon x:Name="GlockeSymbol" Glyph="&#xEA8F;" FontSize="16" />
+                            <Border x:Name="GlockeZahl" Visibility="Collapsed" MinWidth="20" Height="20" CornerRadius="10"
+                                    Padding="6,0" VerticalAlignment="Center" Background="{StaticResource LateBrush}">
+                                <TextBlock x:Name="GlockeZahlText" FontSize="12" FontWeight="SemiBold" Foreground="White"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                        </StackPanel>
+                        <Button.Flyout>
+                            <Flyout x:Name="GlockeFlyout" Placement="BottomEdgeAlignedRight" Opening="GlockeFlyout_Opening">
+                                <Grid Width="380" RowSpacing="8">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Benachrichtigungen" FontSize="16" FontWeight="SemiBold"
+                                               VerticalAlignment="Center" />
+                                    <HyperlinkButton x:Name="AlleGelesenLink" Grid.Column="1" Content="Alle gelesen"
+                                                     Padding="4,0" Click="AlleGelesen_Click" Visibility="Collapsed" />
+                                    <TextBlock x:Name="GlockeHinweis" Grid.Row="1" Grid.ColumnSpan="2" Text=""
+                                               Style="{StaticResource HinweisText}" TextWrapping="Wrap" Visibility="Collapsed" />
+                                    <TextBlock x:Name="GlockeLeerText" Grid.Row="2" Grid.ColumnSpan="2"
+                                               Text="Keine offenen Benachrichtigungen." Style="{StaticResource HinweisText}"
+                                               Visibility="Collapsed" />
+                                    <ScrollViewer Grid.Row="3" Grid.ColumnSpan="2" MaxHeight="460"
+                                                  VerticalScrollBarVisibility="Auto">
+                                        <StackPanel x:Name="GlockeListe" Spacing="2" />
+                                    </ScrollViewer>
+                                </Grid>
+                            </Flyout>
+                        </Button.Flyout>
+                    </Button>
                     <!-- Farbe der App: runder Punkt, Klick öffnet die Farbauswahl. Die Wahl wird gespeichert. -->
                     <Button x:Name="FarbButton" Style="{StaticResource DashboardButton}" Width="40" Height="40"
                             MinHeight="0" Padding="0" ToolTipService.ToolTip="Farbe der App wählen"
@@ -123,12 +157,40 @@
                             MinHeight="0" Padding="0" Click="Modus_Click">
                         <FontIcon x:Name="ModusSymbol" Glyph="&#xE708;" FontSize="16" />
                     </Button>
-                    <HyperlinkButton Content="Abmelden" Click="Logout_Click" Padding="0" VerticalAlignment="Center"
-                                     Foreground="{StaticResource MutedTextBrush}" FontSize="14" />
-                    <Border Width="36" Height="36" CornerRadius="18" Background="{StaticResource AccentBrush}">
-                        <TextBlock x:Name="AvatarText" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center"
-                                   VerticalAlignment="Center" Foreground="{StaticResource AccentTextBrush}" />
+                    <!-- Konto: Name und Rollen in einer grauen Statuszeile, direkt neben dem Profilbild -->
+                    <Border x:Name="AccountPanel" Style="{StaticResource StatusZeile}"
+                            Padding="12,6" VerticalAlignment="Center" MaxWidth="320">
+                        <StackPanel Spacing="0">
+                            <TextBlock x:Name="AccountNameText" FontSize="13" FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis" Foreground="{StaticResource TextBrush}" />
+                            <TextBlock x:Name="AccountRoleText" FontSize="12" TextTrimming="CharacterEllipsis"
+                                       Foreground="{StaticResource MutedTextBrush}" />
+                        </StackPanel>
                     </Border>
+                    <!-- Profilbild: Klick öffnet das Menü mit „Einstellungen“ (eigenes Fenster) und „Abmelden“. -->
+                    <Button x:Name="ProfilButton" Padding="0" MinWidth="0" MinHeight="0" BorderThickness="0"
+                            CornerRadius="18" Background="Transparent" ToolTipService.ToolTip="Profil und Einstellungen"
+                            AutomationProperties.Name="Profil und Einstellungen">
+                        <Border Width="36" Height="36" CornerRadius="18" Background="{StaticResource AccentBrush}">
+                            <TextBlock x:Name="AvatarText" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" Foreground="{StaticResource AccentTextBrush}" />
+                        </Border>
+                        <Button.Flyout>
+                            <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                <MenuFlyoutItem Text="Einstellungen" Click="Einstellungen_Click">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="&#xE713;" />
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutItem Text="Abmelden" Click="Logout_Click">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="&#xF3B1;" />
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
                 </StackPanel>
             </Grid>
         </Border>
@@ -178,8 +240,16 @@
                 </Border>
                 <TextBlock x:Name="CrumbText" FontSize="13" TextWrapping="Wrap"
                            Foreground="{StaticResource MutedTextBrush}" />
-                <TextBlock x:Name="PageTitle" FontSize="28" FontWeight="Bold" TextWrapping="Wrap"
-                           Foreground="{StaticResource TextBrush}" />
+                <!-- Überschrift links, „← Zurück zu …“ rechts auf gleicher Höhe (nur bei Unteransichten, ZurueckKnopf). -->
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="PageTitle" FontSize="28" FontWeight="Bold" TextWrapping="Wrap"
+                               Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" />
+                    <local:ZurueckKnopf x:Name="ZurueckLink" Grid.Column="1" VerticalAlignment="Center" />
+                </Grid>
                 <TextBlock x:Name="PurposeText" FontSize="15" TextWrapping="Wrap"
                            Foreground="{StaticResource MutedTextBrush}" Margin="0,0,0,14" />
                 <Border x:Name="ViewHost" />

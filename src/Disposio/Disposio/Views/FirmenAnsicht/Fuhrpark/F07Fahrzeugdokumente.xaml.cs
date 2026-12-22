@@ -46,6 +46,7 @@ namespace Disposio.Views
         {
             InitializeComponent();
             _kontext = kontext;
+            kontext.ZurueckErlaubt = () => !_arbeitet;
             _startFahrzeug = kontext.Parameter as long?;
 
             ArtenFuellen(null);
@@ -72,12 +73,6 @@ namespace Disposio.Views
         }
 
         private async void NeuLaden_Click(object sender, RoutedEventArgs e) => await LadenAsync();
-
-        private void Zurueck_Click(object sender, RoutedEventArgs e)
-        {
-            if (!_arbeitet)
-                _kontext.Oeffnen("F01");
-        }
 
         // ---- Laden ----
 
