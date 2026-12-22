@@ -16,6 +16,8 @@ namespace Disposio.Views
 {
     // F09 „Fahrzeughistorie“ (#190). Startwert: Fahrzeug-Id aus F01. Zeigt alle behobenen Schäden des Fahrzeugs
     // (SchadenRepository.HistorieLadenAsync, Rolle Fuhrparkmanager). Nur lesen.
+    // #176: Darunter die Fahrerbelegung aus der Fahrerzuordnung (FahrerzuordnungRepository.FahrzeugLadenAsync),
+    // filterbar nach Fahrer. Ein Fehler dort verdeckt die Schäden nicht, er steht nur im eigenen Kasten.
     // Datenstand (#218), Ausfälle und fehlende Werte (#219) wie in den anderen Ansichten.
     public sealed partial class F09Fahrzeughistorie : UserControl
     {
@@ -25,6 +27,9 @@ namespace Disposio.Views
         private readonly SchadenRepository _repository = new();
         // Die Fahrzeugliste liefert das FahrzeugdokumentRepository (gleiche Rolle, liest nur public.fahrzeug).
         private readonly FahrzeugdokumentRepository _fahrzeuge = new();
+        private readonly FahrerzuordnungRepository _zuordnungen = new();
+        private IReadOnlyList<Fahrerzuordnung> _belegungen = Array.Empty<Fahrerzuordnung>();
+        private string? _belegungFehler;
         private readonly long? _startFahrzeug;
         private Fahrzeughistorie? _historie;
         private CancellationTokenSource? _laden;
@@ -103,12 +108,14 @@ namespace Disposio.Views
                 }
 
                 Fahrzeughistorie historie = await _repository.HistorieLadenAsync(fahrzeugId, abbruch.Token);
+                IReadOnlyList<Fahrerzuordnung>? belegungen = await BelegungLadenAsync(fahrzeugId, abbruch.Token);
                 if (abbruch.IsCancellationRequested)
                     return;
                 _historie = historie;
                 _stand = DateTime.Now;
                 Ausfall(null);
                 Anzeigen(historie);
+                BelegungAnzeigen(belegungen);
                 AktualisiertText.Text = DatenStand.Zuletzt(_stand.Value);
             }
             catch (OperationCanceledException) when (abbruch.IsCancellationRequested)
@@ -185,6 +192,63 @@ namespace Disposio.Views
 
         private static string Tage(int tage) => tage == 1 ? "1 Tag" : $"{tage} Tage";
 
+        // ---- #176 Fahrerbelegung ----
+
+        // null = konnte nicht geladen werden (z. B. Migration 010 fehlt). Abbruch und fehlende Rechte gehen weiter nach oben.
+        private async Task<IReadOnlyList<Fahrerzuordnung>?> BelegungLadenAsync(long fahrzeugId, CancellationToken abbruch)
+        {
+            try
+            {
+                return await _zuordnungen.FahrzeugLadenAsync(fahrzeugId, abbruch);
+            }
+            catch (Exception fehler) when (fehler is not OperationCanceledException and not UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+
+        private void BelegungAnzeigen(IReadOnlyList<Fahrerzuordnung>? belegungen)
+        {
+            _belegungen = belegungen ?? Array.Empty<Fahrerzuordnung>();
+            _belegungFehler = belegungen is null
+                ? "Die Fahrerbelegung konnte nicht geladen werden. Bitte prüfen Sie die Verbindung und wählen Sie „Aktualisieren“."
+                : null;
+            BelegungTitel.Text = $"Fahrerbelegung · {GewaehltesKennzeichen}";
+
+            // Filter: alle Fahrer, die dieses Fahrzeug je hatten. Die bisherige Wahl bleibt, wenn der Fahrer wieder vorkommt.
+            long? vorher = (BelegungFahrerBox.SelectedItem as ComboBoxItem)?.Tag as long?;
+            BelegungFahrerBox.SelectionChanged -= BelegungFahrer_SelectionChanged;
+            BelegungFahrerBox.Items.Clear();
+            BelegungFahrerBox.Items.Add(new ComboBoxItem { Content = "Alle Fahrer", Tag = null });
+            BelegungFahrerBox.SelectedIndex = 0;
+            foreach (Fahrerzuordnung fahrer in _belegungen
+                         .GroupBy(z => z.FahrerId).Select(g => g.First())
+                         .OrderBy(z => z.Fahrername, StringComparer.CurrentCulture))
+            {
+                BelegungFahrerBox.Items.Add(new ComboBoxItem { Content = fahrer.Fahrername, Tag = fahrer.FahrerId });
+                if (fahrer.FahrerId == vorher)
+                    BelegungFahrerBox.SelectedIndex = BelegungFahrerBox.Items.Count - 1;
+            }
+            BelegungFahrerBox.IsEnabled = _belegungen.Count > 0;
+            BelegungFahrerBox.SelectionChanged += BelegungFahrer_SelectionChanged;
+            BelegungListeAnzeigen();
+        }
+
+        private void BelegungFahrer_SelectionChanged(object sender, SelectionChangedEventArgs e) => BelegungListeAnzeigen();
+
+        private void BelegungListeAnzeigen()
+        {
+            long? fahrerId = (BelegungFahrerBox.SelectedItem as ComboBoxItem)?.Tag as long?;
+            var zeilen = _belegungen
+                .Where(z => fahrerId is null || z.FahrerId == fahrerId)
+                .Select(z => new BelegungZeile(z))
+                .ToList();
+            BelegungListe.ItemsSource = zeilen;
+            BelegungLeerText.Text = _belegungFehler
+                ?? $"Für {GewaehltesKennzeichen} ist noch keine Fahrerbelegung gespeichert. Fahrer werden in der Fahrerzuordnung zugeordnet.";
+            BelegungLeerText.Visibility = zeilen.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
         // ---- Foto herunterladen (neuestes Dokument zur Meldung) ----
 
         private async void Foto_Click(object sender, RoutedEventArgs e)
@@ -256,6 +320,29 @@ namespace Disposio.Views
             if (veraltet && _stand is DateTime stand)
                 AktualisiertText.Text = $"{DatenStand.Zuletzt(stand)} · veraltet";
         }
+    }
+
+    // #176: Eine Zeile der Fahrerbelegung, schon als Text. Bis = null heißt: Der Fahrer hat das Fahrzeug noch.
+    public sealed class BelegungZeile
+    {
+        private static readonly CultureInfo Deutsch = CultureInfo.GetCultureInfo("de-DE");
+
+        public BelegungZeile(Fahrerzuordnung z)
+        {
+            Fahrer = z.Fahrername;
+            Von = z.Von.ToString("dd.MM.yyyy, HH:mm 'Uhr'", Deutsch);
+            Bis = z.Bis is DateTime bis ? bis.ToString("dd.MM.yyyy, HH:mm 'Uhr'", Deutsch) : "läuft noch";
+            int tage = (int)Math.Floor(((z.Bis ?? DateTime.Now) - z.Von).TotalDays);
+            string dauer = tage switch { <= 0 => "unter 1 Tag", 1 => "1 Tag", _ => $"{tage} Tage" };
+            Dauer = z.Bis is null ? $"{dauer} (bisher)" : dauer;
+            Bemerkung = string.IsNullOrWhiteSpace(z.Bemerkung) ? "–" : z.Bemerkung!;
+        }
+
+        public string Fahrer { get; }
+        public string Von { get; }
+        public string Bis { get; }
+        public string Dauer { get; }
+        public string Bemerkung { get; }
     }
 
     // Eine Zeile der Fahrzeughistorie, schon als Text.

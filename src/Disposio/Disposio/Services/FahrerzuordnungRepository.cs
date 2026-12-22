@@ -13,6 +13,7 @@ public interface IFahrerzuordnungRepository
 {
     Task<FahrerzuordnungDaten> LadenAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Fahrerzuordnung>> AktuelleLadenAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<Fahrerzuordnung>> FahrzeugLadenAsync(long fahrzeugId, CancellationToken cancellationToken = default);
     Task ZuordnenAsync(long fahrzeugId, long fahrerId, string? bemerkung, CancellationToken cancellationToken = default);
     Task WechselnAsync(long zuordnungId, long neuerFahrerId, string? bemerkung, CancellationToken cancellationToken = default);
     Task<bool> BeendenAsync(long zuordnungId, CancellationToken cancellationToken = default);
@@ -109,6 +110,20 @@ public sealed class FahrerzuordnungRepository : IFahrerzuordnungRepository
         return (await _client.Value.QueryAsync(
                 $"SELECT {ZuordnungSpalten} {ZuordnungVon} AND z.gueltig_bis IS NULL ORDER BY f.kennzeichen",
                 new string?[] { Text(zugriff.UnternehmenId) }, cancellationToken))
+            .Select(ReadZuordnung)
+            .ToArray();
+    }
+
+    /// <summary>
+    /// #176: Alle Zuordnungen eines Fahrzeugs, laufende und beendete, die neueste zuerst.
+    /// Für den Kasten „Fahrerbelegung“ in F09 „Fahrzeughistorie“. Nur lesen.
+    /// </summary>
+    public async Task<IReadOnlyList<Fahrerzuordnung>> FahrzeugLadenAsync(long fahrzeugId, CancellationToken cancellationToken = default)
+    {
+        FirmenZugriff zugriff = await AuthService.FirmenZugriffPruefenAsync(Rolle, cancellationToken);
+        return (await _client.Value.QueryAsync(
+                $"SELECT {ZuordnungSpalten} {ZuordnungVon} AND z.fahrzeug_id = $2::bigint ORDER BY z.gueltig_von DESC, z.zuordnung_id DESC",
+                new string?[] { Text(zugriff.UnternehmenId), Text(fahrzeugId) }, cancellationToken))
             .Select(ReadZuordnung)
             .ToArray();
     }
