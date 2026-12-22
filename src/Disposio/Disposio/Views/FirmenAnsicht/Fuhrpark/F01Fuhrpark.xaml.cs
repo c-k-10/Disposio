@@ -99,6 +99,13 @@ namespace Disposio.Views
                 _kontext.Oeffnen("F08", zeile.Kennzeichen);
         }
 
+        // #192: F11 bekommt die Fahrzeug-Id als Startwert und zeigt Fahrzeugdaten und alle Dokumente.
+        private void Details_Click(object sender, RoutedEventArgs e)
+        {
+            if (!_schaltet && ZeileVon(sender) is FahrzeugZeile zeile)
+                _kontext.Oeffnen("F11", zeile.Id);
+        }
+
         // F04 bekommt die Fahrzeug-Id als Startwert und zeigt dessen Wartungstermine.
         private void Wartung_Click(object sender, RoutedEventArgs e)
         {
@@ -542,6 +549,7 @@ namespace Disposio.Views
             Deckkraft = fahrzeug.Aktiv ? 1 : 0.55;
             AktivUmschaltenText = fahrzeug.Aktiv ? "Inaktiv setzen" : "Aktivieren";
             BearbeitenBeschreibung = $"Fahrzeug {fahrzeug.Kennzeichen} bearbeiten";
+            DetailsBeschreibung = $"Details von Fahrzeug {fahrzeug.Kennzeichen} öffnen";
             WartungBeschreibung = $"Wartung von Fahrzeug {fahrzeug.Kennzeichen} anzeigen";
             TankvorgaengeBeschreibung = $"Tankvorgänge von Fahrzeug {fahrzeug.Kennzeichen} anzeigen";
             DokumenteBeschreibung = $"Dokumente von Fahrzeug {fahrzeug.Kennzeichen} anzeigen";
@@ -648,6 +656,7 @@ namespace Disposio.Views
         public string Suchtext { get; }
         // Für Bildschirmleser: Welches Fahrzeug ein Knopf betrifft.
         public string BearbeitenBeschreibung { get; }
+        public string DetailsBeschreibung { get; }
         public string WartungBeschreibung { get; }
         public string TankvorgaengeBeschreibung { get; }
         public string DokumenteBeschreibung { get; }

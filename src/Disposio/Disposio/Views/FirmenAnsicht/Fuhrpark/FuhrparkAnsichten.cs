@@ -20,6 +20,7 @@ namespace Disposio.Views
             "F08" => new F08Schaeden(kontext),
             "F09" => new F09Fahrzeughistorie(kontext),
             "F10" => new F10Fristen(kontext),
+            "F11" => new F11Fahrzeugdetails(kontext),
             _ => null
         };
     }

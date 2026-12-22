@@ -8,7 +8,8 @@
      auch inaktive), Verfügbar, Belegt, Nicht bereit, Inaktiv, Handlungsbedarf. Dazu eine Suche.
      Verfügbarkeit: belegt = auf laufender Tour (wie Disposition) oder Status „Im Einsatz“; nicht bereit = Wartung,
      Gesperrt oder Schaden „nicht fahrbereit“; sonst verfügbar.
-     Je Zeile „Bearbeiten“ und „Mehr“ (Wartung, Dokumente, Schäden, Tankvorgänge, Historie, Inaktiv setzen). -->
+     #192: Kennzeichen bzw. „Mehr ▾ → Details“ öffnet die Fahrzeugdetails (F11).
+     Je Zeile „Bearbeiten“ und „Mehr“ (Details, Wartung, Dokumente, Schäden, Tankvorgänge, Historie, Inaktiv setzen). -->
 <UserControl
     x:Class="Disposio.Views.F01Fuhrpark"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -103,7 +104,10 @@
                                                Fill="{x:Bind RandFarbe}" Visibility="{x:Bind RandSichtbarkeit}" />
                                     <!-- Inaktive Fahrzeuge erscheinen blasser. Die Knöpfe rechts bleiben gut lesbar. -->
                                     <StackPanel Spacing="2" VerticalAlignment="Center" Opacity="{x:Bind Deckkraft}">
-                                        <TextBlock Text="{x:Bind Kennzeichen}" Style="{StaticResource NormalText}" FontWeight="SemiBold" />
+                                        <!-- #192/#201: Kennzeichen öffnet die Fahrzeugdetails (F11). -->
+                                        <HyperlinkButton Content="{x:Bind Kennzeichen}" Click="Details_Click" Padding="0" FontWeight="SemiBold"
+                                                         AutomationProperties.Name="{x:Bind DetailsBeschreibung}"
+                                                         ToolTipService.ToolTip="Fahrzeugdetails mit allen Dokumenten öffnen" />
                                         <TextBlock Text="{x:Bind Abteilung}" Style="{StaticResource HinweisText}" FontSize="12"
                                                    Visibility="{x:Bind AbteilungSichtbarkeit}" />
                                     </StackPanel>
@@ -160,6 +164,8 @@
                                                 AutomationProperties.Name="{x:Bind MehrBeschreibung}">
                                             <Button.Flyout>
                                                 <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                                    <MenuFlyoutItem Text="Details" Tag="{x:Bind}" Click="Details_Click"
+                                                                    AutomationProperties.Name="{x:Bind DetailsBeschreibung}" />
                                                     <MenuFlyoutItem Text="Wartung" Tag="{x:Bind}" Click="Wartung_Click"
                                                                     AutomationProperties.Name="{x:Bind WartungBeschreibung}" />
                                                     <MenuFlyoutItem Text="Dokumente" Tag="{x:Bind}" Click="Dokumente_Click"
