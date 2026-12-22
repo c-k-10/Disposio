@@ -43,14 +43,19 @@ namespace Disposio.Views
             _benachrichtigungTimer = new DispatcherTimer { Interval = BenachrichtigungTakt };
             _benachrichtigungTimer.Tick += async (_, _) => await BenachrichtigungenAktualisierenAsync();
             _benachrichtigungTimer.Start();
+            EinstellungenFenster.BenachrichtigungenGeaendert += EinstellungenGeaendert;
             _ = BenachrichtigungenAktualisierenAsync();
         }
 
         private void BenachrichtigungenBeenden()
         {
+            EinstellungenFenster.BenachrichtigungenGeaendert -= EinstellungenGeaendert;
             _benachrichtigungTimer?.Stop();
             _benachrichtigungTimer = null;
         }
+
+        // Eigene Vorlaufzeiten gespeichert (#209): sofort neu laden statt auf den Takt zu warten.
+        private void EinstellungenGeaendert() => _ = BenachrichtigungenAktualisierenAsync();
 
         // Liste sofort mit dem bekannten Stand füllen und, wenn nötig, im Hintergrund neu abgleichen.
         private void GlockeFlyout_Opening(object sender, object e)
@@ -117,6 +122,7 @@ namespace Disposio.Views
         private void GlockeListeAufbauen()
         {
             GlockeListe.Children.Clear();
+            GlockeListe.Spacing = 6;
             DateTime jetzt = DateTime.Now;
             AlleGelesenLink.Visibility = _benachrichtigungListe.Any(b => !b.Gelesen) ? Visibility.Visible : Visibility.Collapsed;
             GlockeLeerText.Visibility = _benachrichtigungListe.Count == 0 && GlockeHinweis.Text.Length == 0
@@ -157,8 +163,15 @@ namespace Disposio.Views
                 var eintrag = new Button
                 {
                     Content = inhalt, Tag = b, HorizontalAlignment = HorizontalAlignment.Stretch,
-                    HorizontalContentAlignment = HorizontalAlignment.Left, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
-                    BorderThickness = new Thickness(0), Padding = new Thickness(8, 8, 8, 8)
+                    HorizontalContentAlignment = HorizontalAlignment.Left,
+                    // Jede Meldung mit kleinem Rahmen, damit man sie besser auseinanderhält.
+                    // Ungelesene leicht hinterlegt, gelesene ohne Hintergrund.
+                    Background = b.Gelesen
+                        ? new SolidColorBrush(Microsoft.UI.Colors.Transparent)
+                        : (Brush)Application.Current.Resources["StatusBoxBrush"],
+                    BorderBrush = (Brush)Application.Current.Resources["BorderBrush"],
+                    BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
+                    Padding = new Thickness(10, 8, 10, 8)
                 };
                 AutomationProperties.SetName(eintrag, b.Gelesen ? b.Titel : $"Ungelesen: {b.Titel}");
                 eintrag.Click += BenachrichtigungOeffnen_Click;

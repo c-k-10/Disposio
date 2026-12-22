@@ -69,16 +69,6 @@
                                Foreground="{StaticResource MutedTextBrush}" />
                 </StackPanel>
 
-                <!-- Konto: Name und Rollen in einer grauen Statuszeile wie in der Fahrer-App -->
-                <Border x:Name="AccountPanel" Grid.Column="3" Style="{StaticResource StatusZeile}"
-                        Padding="12,6" VerticalAlignment="Center" MaxWidth="420">
-                    <StackPanel Spacing="0">
-                        <TextBlock x:Name="AccountNameText" FontSize="13" FontWeight="SemiBold"
-                                   TextTrimming="CharacterEllipsis" Foreground="{StaticResource TextBrush}" />
-                        <TextBlock x:Name="AccountRoleText" FontSize="12" TextTrimming="CharacterEllipsis"
-                                   Foreground="{StaticResource MutedTextBrush}" />
-                    </StackPanel>
-                </Border>
 
                 <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
                     <!-- Winston, der KI-Co-Disponent (FA-15): öffnet die Seitenleiste rechts. Nur für Disponenten sichtbar.
@@ -167,12 +157,40 @@
                             MinHeight="0" Padding="0" Click="Modus_Click">
                         <FontIcon x:Name="ModusSymbol" Glyph="&#xE708;" FontSize="16" />
                     </Button>
-                    <HyperlinkButton Content="Abmelden" Click="Logout_Click" Padding="0" VerticalAlignment="Center"
-                                     Foreground="{StaticResource MutedTextBrush}" FontSize="14" />
-                    <Border Width="36" Height="36" CornerRadius="18" Background="{StaticResource AccentBrush}">
-                        <TextBlock x:Name="AvatarText" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center"
-                                   VerticalAlignment="Center" Foreground="{StaticResource AccentTextBrush}" />
+                    <!-- Konto: Name und Rollen in einer grauen Statuszeile, direkt neben dem Profilbild -->
+                    <Border x:Name="AccountPanel" Style="{StaticResource StatusZeile}"
+                            Padding="12,6" VerticalAlignment="Center" MaxWidth="320">
+                        <StackPanel Spacing="0">
+                            <TextBlock x:Name="AccountNameText" FontSize="13" FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis" Foreground="{StaticResource TextBrush}" />
+                            <TextBlock x:Name="AccountRoleText" FontSize="12" TextTrimming="CharacterEllipsis"
+                                       Foreground="{StaticResource MutedTextBrush}" />
+                        </StackPanel>
                     </Border>
+                    <!-- Profilbild: Klick öffnet das Menü mit „Einstellungen“ (eigenes Fenster) und „Abmelden“. -->
+                    <Button x:Name="ProfilButton" Padding="0" MinWidth="0" MinHeight="0" BorderThickness="0"
+                            CornerRadius="18" Background="Transparent" ToolTipService.ToolTip="Profil und Einstellungen"
+                            AutomationProperties.Name="Profil und Einstellungen">
+                        <Border Width="36" Height="36" CornerRadius="18" Background="{StaticResource AccentBrush}">
+                            <TextBlock x:Name="AvatarText" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" Foreground="{StaticResource AccentTextBrush}" />
+                        </Border>
+                        <Button.Flyout>
+                            <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                <MenuFlyoutItem Text="Einstellungen" Click="Einstellungen_Click">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="&#xE713;" />
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutItem Text="Abmelden" Click="Logout_Click">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="&#xF3B1;" />
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
                 </StackPanel>
             </Grid>
         </Border>

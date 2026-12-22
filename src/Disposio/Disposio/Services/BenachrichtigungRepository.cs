@@ -34,6 +34,8 @@ public sealed class BenachrichtigungRepository
         rolle is FirmenRolle.Fuhrparkmanager or FirmenRolle.Abteilungsleiter or FirmenRolle.Disponent;
 
     // $1 Firma, $2 Vorlauf Dokumente (Tage), $3 Vorlauf Wartung (Tage), $4 Vorlauf Wartung (km).
+    // Hier immer die GRÖSSTEN erlaubten Vorlaufzeiten (#209): Welche „bald“-Meldung eine Person sieht, entscheidet
+    // erst LadenQuery mit ihrer eigenen Einstellung. Dafür werden faellig_am und rest_km mitgeschrieben.
     // k = alle aktuellen Ursachen. Neue Schäden melden sich nur, wenn sie höchstens 7 Tage alt sind (neu_erlaubt),
     // bleiben aber als Ursache bestehen, bis sie behoben sind. Liefert (erledigt, neu).
     private const string FuhrparkAbgleich = """
@@ -49,6 +51,7 @@ public sealed class BenachrichtigungRepository
         ),
         wart AS (
             SELECT w.wartung_id AS id, w.wartungsart, w.datum,
+                   (w.faellig_bei_kilometerstand - f.kilometerstand)::int AS rest_km,
                    f.fahrzeug_id, f.kennzeichen, f.abteilung_id,
                    CASE WHEN w.datum < h.heute
                              OR (w.faellig_bei_kilometerstand IS NOT NULL AND f.kilometerstand >= w.faellig_bei_kilometerstand)
@@ -77,7 +80,8 @@ public sealed class BenachrichtigungRepository
                              || to_char(dok.ablaufdatum, 'DD.MM.YYYY') || ' ab' END AS titel,
                    'Nummer ' || dok.nummer AS text,
                    'F07'::text AS ziel_ansicht, dok.fahrzeug_id::text AS ziel_parameter,
-                   false AS kritisch, dok.abteilung_id, true AS neu_erlaubt
+                   false AS kritisch, dok.abteilung_id, true AS neu_erlaubt,
+                   dok.ablaufdatum AS faellig_am, NULL::int AS rest_km
             FROM dok
             UNION ALL
             SELECT 'Wartung', wart.stufe,
@@ -87,7 +91,8 @@ public sealed class BenachrichtigungRepository
                         ELSE wart.wartungsart || ' für ' || wart.kennzeichen || ' am '
                              || to_char(wart.datum, 'DD.MM.YYYY') END,
                    'Termin ' || to_char(wart.datum, 'DD.MM.YYYY'),
-                   'F04', wart.fahrzeug_id::text, false, wart.abteilung_id, true
+                   'F04', wart.fahrzeug_id::text, false, wart.abteilung_id, true,
+                   wart.datum, wart.rest_km
             FROM wart
             UNION ALL
             SELECT 'Schaden', 'neu',
@@ -95,14 +100,16 @@ public sealed class BenachrichtigungRepository
                    'Neuer Schaden an ' || sch.kennzeichen || ': ' || sch.schadensart,
                    'Gemeldet am ' || to_char(sch.datum, 'DD.MM.YYYY'),
                    'F08', sch.kennzeichen, false, sch.abteilung_id,
-                   sch.datum >= (SELECT heute FROM h) - 7
+                   sch.datum >= (SELECT heute FROM h) - 7,
+                   NULL::date, NULL::int
             FROM sch
             UNION ALL
             SELECT 'NichtFahrbereit', 'kritisch',
                    'schaden:' || sch.id || ':kritisch',
                    sch.kennzeichen || ' ist nicht fahrbereit',
                    sch.schadensart || ' · gemeldet am ' || to_char(sch.datum, 'DD.MM.YYYY'),
-                   'F08', sch.kennzeichen, true, sch.abteilung_id, true
+                   'F08', sch.kennzeichen, true, sch.abteilung_id, true,
+                   NULL::date, NULL::int
             FROM sch
             WHERE sch.nicht_fahrbereit
         ),
@@ -115,13 +122,15 @@ public sealed class BenachrichtigungRepository
         ),
         neu AS (
             INSERT INTO public.benachrichtigung AS bn (unternehmen_id, bereich, abteilung_id, art, stufe, schluessel,
-                                                       titel, text, ziel_ansicht, ziel_parameter, kritisch)
+                                                       titel, text, ziel_ansicht, ziel_parameter, kritisch,
+                                                       faellig_am, rest_km)
             SELECT $1::bigint, 'Fuhrpark', k.abteilung_id, k.art, k.stufe, left(k.schluessel, 150),
-                   left(k.titel, 300), left(k.text, 500), k.ziel_ansicht, k.ziel_parameter, k.kritisch
+                   left(k.titel, 300), left(k.text, 500), k.ziel_ansicht, k.ziel_parameter, k.kritisch,
+                   k.faellig_am, k.rest_km
             FROM k
             WHERE k.neu_erlaubt
-            ON CONFLICT (unternehmen_id, schluessel) DO UPDATE SET erledigt_am = NULL
-                WHERE bn.erledigt_am IS NOT NULL
+            ON CONFLICT (unternehmen_id, schluessel) DO UPDATE
+                SET erledigt_am = NULL, faellig_am = EXCLUDED.faellig_am, rest_km = EXCLUDED.rest_km
             RETURNING 1
         )
         SELECT (SELECT count(*) FROM erledigt), (SELECT count(*) FROM neu)
@@ -230,19 +239,46 @@ public sealed class BenachrichtigungRepository
         WHERE b.benachrichtigung_id = w.benachrichtigung_id
         """;
 
-    // $1 Firma, $2 Fuhrpark (alles), $3 Abteilung (nur diese), $4 Disponent, $5 Benutzer. Ungelesene zuerst,
-    // darin kritische, dann die neuesten.
+    // $1 Firma, $2 Fuhrpark (alles), $3 Abteilung (nur diese), $4 Disponent, $5 Benutzer,
+    // $6–$8 Voreinstellung (Dokument-Tage, Wartung-Tage, Wartung-km), falls die Person nichts eingestellt hat.
+    // Ausgeschaltete Arten fehlen (#280), „bald“-Meldungen zu Dokumenten und Wartungen nur innerhalb der eigenen
+    // Vorlaufzeit (#209). Als Zeitpunkt gilt,
+    // wann sie für diese Person fällig wurde, nicht wann die Firma sie angelegt hat.
+    // Ungelesene zuerst, darin kritische, dann die neuesten.
     private const string LadenQuery = """
-        SELECT b.benachrichtigung_id, b.art, b.titel, b.text, b.ziel_ansicht, b.ziel_parameter, b.kritisch,
-               to_char(b.erstellt_am AT TIME ZONE 'Europe/Berlin', 'YYYY-MM-DD HH24:MI'),
-               EXISTS (SELECT 1 FROM public.benachrichtigung_gelesen g
-                       WHERE g.benachrichtigung_id = b.benachrichtigung_id AND g.benutzer_id = $5::bigint) AS gelesen
-        FROM public.benachrichtigung b
-        WHERE b.unternehmen_id = $1::bigint AND b.erledigt_am IS NULL
-          AND (($2::boolean AND b.bereich = 'Fuhrpark')
-               OR ($3::bigint IS NOT NULL AND b.bereich = 'Fuhrpark' AND b.abteilung_id = $3::bigint)
-               OR ($4::boolean AND (b.art = 'NichtFahrbereit' OR b.bereich = 'Disposition')))
-        ORDER BY gelesen, b.kritisch DESC, b.erstellt_am DESC, b.benachrichtigung_id DESC
+        WITH v AS (
+            SELECT COALESCE(e.dokument_tage, $6::int) AS dt, COALESCE(e.wartung_tage, $7::int) AS wt,
+                   COALESCE(e.wartung_km, $8::int) AS wk, (now() AT TIME ZONE 'Europe/Berlin')::date AS heute,
+                   COALESCE(e.aus, '{}'::text[]) AS aus
+            FROM (SELECT 1) x
+            LEFT JOIN public.benachrichtigung_einstellung e ON e.benutzer_id = $5::bigint
+        ),
+        sicht AS (
+            SELECT b.*,
+                   LEAST(now(), GREATEST(b.erstellt_am,
+                       CASE WHEN b.stufe <> 'bald' OR b.faellig_am IS NULL THEN NULL
+                            WHEN b.art = 'Dokument' THEN (b.faellig_am - v.dt)::timestamp AT TIME ZONE 'Europe/Berlin'
+                            WHEN b.art = 'Wartung' THEN (b.faellig_am - v.wt)::timestamp AT TIME ZONE 'Europe/Berlin'
+                       END)) AS zeit,
+                   EXISTS (SELECT 1 FROM public.benachrichtigung_gelesen g
+                           WHERE g.benachrichtigung_id = b.benachrichtigung_id AND g.benutzer_id = $5::bigint) AS gelesen
+            FROM public.benachrichtigung b
+            CROSS JOIN v
+            WHERE b.unternehmen_id = $1::bigint AND b.erledigt_am IS NULL
+              AND (($2::boolean AND b.bereich = 'Fuhrpark')
+                   OR ($3::bigint IS NOT NULL AND b.bereich = 'Fuhrpark' AND b.abteilung_id = $3::bigint)
+                   OR ($4::boolean AND (b.art = 'NichtFahrbereit' OR b.bereich = 'Disposition')))
+              -- Ausgeschaltete Arten nicht zeigen (#280); „nicht fahrbereit“ ist immer an (#282).
+              AND (b.art = 'NichtFahrbereit' OR NOT (b.art = ANY (v.aus)))
+              AND (b.stufe <> 'bald' OR b.art NOT IN ('Dokument', 'Wartung')
+                   OR (b.faellig_am IS NULL AND b.rest_km IS NULL)
+                   OR (b.art = 'Dokument' AND b.faellig_am <= v.heute + v.dt)
+                   OR (b.art = 'Wartung' AND (b.faellig_am <= v.heute + v.wt OR b.rest_km <= v.wk)))
+        )
+        SELECT s.benachrichtigung_id, s.art, s.titel, s.text, s.ziel_ansicht, s.ziel_parameter, s.kritisch,
+               to_char(s.zeit AT TIME ZONE 'Europe/Berlin', 'YYYY-MM-DD HH24:MI'), s.gelesen
+        FROM sicht s
+        ORDER BY s.gelesen, s.kritisch DESC, s.zeit DESC, s.benachrichtigung_id DESC
         LIMIT 100
         """;
 
@@ -275,9 +311,9 @@ public sealed class BenachrichtigungRepository
         await Ausfuehren(FuhrparkAbgleich, new string?[]
         {
             firma,
-            Text(FahrzeugdokumentWerte.BaldAblaufendTage),
-            Text(WartungsRegeln.BaldFaelligTage),
-            Text(WartungsRegeln.BaldFaelligKm)
+            Text(BenachrichtigungEinstellung.MaxDokumentTage),
+            Text(BenachrichtigungEinstellung.MaxWartungTage),
+            Text(BenachrichtigungEinstellung.MaxWartungKm)
         }, cancellationToken);
 
         // Disponenten-Ereignisse nur, wenn die Person Disponent ist. Ein Fehler hier (z. B. Migration 024 fehlt)
@@ -290,7 +326,7 @@ public sealed class BenachrichtigungRepository
                 await Ausfuehren(SendungenSammeln, new string?[] { firma }, cancellationToken);
                 await Ausfuehren(SendungenZaehlen, new string?[] { firma }, cancellationToken);
             }
-            catch (NeonSqlException exception) when (exception.Code == "42703")
+            catch (BenachrichtigungTabelleFehltException)
             {
                 // Spalte fehlt: 024_benachrichtigung_disposition.sql noch nicht ausgeführt.
                 DispositionHinweis = "Für die Sendungs-Meldungen bitte Services/024_benachrichtigung_disposition.sql " +
@@ -306,7 +342,10 @@ public sealed class BenachrichtigungRepository
             fuhrpark is null ? "false" : "true",
             abteilung is long a ? Text(a) : null,
             disposition is null ? "false" : "true",
-            BenutzerId()
+            BenutzerId(),
+            Text(BenachrichtigungEinstellung.Standard.DokumentTage),
+            Text(BenachrichtigungEinstellung.Standard.WartungTage),
+            Text(BenachrichtigungEinstellung.Standard.WartungKm)
         }, cancellationToken);
 
         return rows.Select(r => new Benachrichtigung(
@@ -350,8 +389,9 @@ public sealed class BenachrichtigungRepository
         {
             return await _client.Value.QueryAsync(query, parameter, cancellationToken);
         }
-        catch (NeonSqlException exception) when (exception.Code == "42P01")
+        catch (NeonSqlException exception) when (exception.Code is "42P01" or "42703")
         {
+            // Tabelle (42P01) oder Spalte (42703) fehlt: eine der Migrationen 023–026 wurde noch nicht ausgeführt.
             throw new BenachrichtigungTabelleFehltException(exception);
         }
     }
@@ -369,6 +409,7 @@ public sealed class BenachrichtigungRepository
 public sealed class BenachrichtigungTabelleFehltException : Exception
 {
     public BenachrichtigungTabelleFehltException(Exception innerException)
-        : base("Benachrichtigungen sind noch nicht eingerichtet: Bitte Services/023_benachrichtigung.sql einmal im " +
-               "Neon SQL Editor ausführen.", innerException) { }
+        : base("Benachrichtigungen sind noch nicht vollständig eingerichtet: Bitte die Migrationen " +
+               "Services/023_benachrichtigung.sql bis 026_benachrichtigung_schalter.sql im Neon SQL Editor ausführen.",
+               innerException) { }
 }

@@ -175,6 +175,7 @@ namespace Disposio.Views
             _returningToLogin = true;
             WinstonBeenden();
             BenachrichtigungenBeenden();
+            EinstellungenFenster.Schliessen();
             BenutzerSitzung.Abmelden();
             MenuPanel.Children.Clear();
             ViewHost.Child = null;
@@ -183,6 +184,10 @@ namespace Disposio.Views
             if (Frame is Frame frame && ReferenceEquals(frame.Content, this) && frame.Navigate(typeof(LoginPage), parameter))
                 frame.BackStack.Clear();
         }
+
+        // Profilbild → „Einstellungen“: eigenes Fenster (EinstellungenFenster.cs).
+        private void Einstellungen_Click(object sender, RoutedEventArgs e) =>
+            EinstellungenFenster.Oeffnen(_isLight, AccountNameText.Text, AccountRoleText.Text, _rollen);
 
         private void Logout_Click(object sender, RoutedEventArgs e)
         {
@@ -200,6 +205,7 @@ namespace Disposio.Views
             _returningToLogin = true;
             WinstonBeenden();
             BenachrichtigungenBeenden();
+            EinstellungenFenster.Schliessen();
             var appearance = new DashboardAppearance { AccentHex = _accentHex, IsLight = _isLight };
             if (Frame is Frame frame && ReferenceEquals(frame.Content, this) && frame.Navigate(typeof(DashboardAnsicht), appearance))
                 frame.BackStack.Clear();
@@ -646,6 +652,7 @@ namespace Disposio.Views
 
             RequestedTheme = _isLight ? ElementTheme.Light : ElementTheme.Dark;
             MainWindow.TitelleisteFaerben(_isLight);
+            EinstellungenFenster.DarstellungAnwenden(_isLight);
             // Farben der Fahrer-App (DisposioFarben) und ihr Gegenstück im Dark Mode.
             SetBrush("BackgroundBrush", _isLight ? "#F4F5F9" : "#12161C");
             SetBrush("SidebarBrush", _isLight ? "#FFFFFF" : "#1B2129");
