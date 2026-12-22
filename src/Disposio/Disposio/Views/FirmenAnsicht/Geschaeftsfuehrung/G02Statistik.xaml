@@ -57,6 +57,14 @@
             </StackPanel>
         </Border>
 
+        <!-- US-36 #287: Umsatz aus den Sendungspreisen des gewählten Monats (nur Summen). Code: UmsatzAnzeige.cs -->
+        <Border Style="{StaticResource KarteStyle}">
+            <StackPanel Spacing="12">
+                <TextBlock x:Name="UmsatzTitel" Text="Umsatz" Style="{StaticResource UeberschriftText}" />
+                <StackPanel x:Name="UmsatzInhalt" Spacing="10" />
+            </StackPanel>
+        </Border>
+
         <Border Style="{StaticResource KarteStyle}">
             <StackPanel Spacing="12">
                 <TextBlock Text="Downloads" Style="{StaticResource UeberschriftText}" />

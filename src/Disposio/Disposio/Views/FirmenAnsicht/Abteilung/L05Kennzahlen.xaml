@@ -229,6 +229,14 @@
                 </Border>
             </Grid>
 
+            <!-- US-36 #287: Umsatz der Abteilung im Zeitraum (nur Summen, Sendungen auf Touren der Abteilung). -->
+            <Border Style="{StaticResource KarteStyle}">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Umsatz" Style="{StaticResource UeberschriftText}" />
+                    <StackPanel x:Name="UmsatzInhalt" Spacing="10" />
+                </StackPanel>
+            </Border>
+
             <!-- #219: Was in den Zahlen fehlt, steht hier ausdrücklich. -->
             <Border x:Name="DatenHinweisKarte" Style="{StaticResource KarteStyle}" Visibility="Collapsed">
                 <StackPanel Spacing="8">

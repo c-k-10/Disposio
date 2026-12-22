@@ -457,7 +457,7 @@ namespace Disposio.Views
         // ---- Aufklappen: Details und Strecke ----
 
         private SendungDetailsAnzeige DetailsFuer(SendungUebersicht s) =>
-            new(_aufgeklappt == s.Id, _details.GetValueOrDefault(s.Id), _detailFehler.GetValueOrDefault(s.Id));
+            new(_aufgeklappt == s.Id, _details.GetValueOrDefault(s.Id), _detailFehler.GetValueOrDefault(s.Id), s);
 
         // Pfeil: auf- bzw. zuklappen. Die Details werden beim ersten Aufklappen geladen.
         private void Aufklappen_Click(object sender, RoutedEventArgs e)
@@ -1085,7 +1085,7 @@ namespace Disposio.Views
             Titel = string.IsNullOrWhiteSpace(s.Kunde) ? s.Referenz : $"{s.Referenz} · {s.Kunde}";
             Zeile1 = $"{Adressen.Ort(s.Abholadresse)} → {Adressen.Ort(s.Lieferadresse)} · Lieferung {Fenster(s)}";
             string plaetze = s.Anzahl == 1 ? "1 Platz" : $"{s.Anzahl} Plätze";
-            Zeile2 = $"{s.Gutart} · {plaetze} / {s.Lademeter.ToString("0.0", Deutsch)} Ldm · Priorität {s.Prioritaet}";
+            Zeile2 = $"{s.Gutart} · {plaetze} / {s.Lademeter.ToString("0.0", Deutsch)} Ldm · Priorität {s.Prioritaet} · {s.PreisText}";
 
             // Offene Sendungen fallen orange auf. Ein anderer Status der Sendung (z. B. „Storniert“) hat Vorrang.
             bool offen = string.IsNullOrWhiteSpace(s.Status) || string.Equals(s.Status, "Offen", StringComparison.OrdinalIgnoreCase);
@@ -1165,7 +1165,7 @@ namespace Disposio.Views
             Titel = string.IsNullOrWhiteSpace(s.Kunde) ? s.Referenz : $"{s.Referenz} · {s.Kunde}";
             string plaetze = s.Anzahl == 1 ? "1 Platz" : $"{s.Anzahl} Plätze";
             Zeile1 = $"{Adressen.Ort(s.Abholadresse)} → {Adressen.Ort(s.Lieferadresse)} · Lieferung {SendungKarte.Fenster(s)} · " +
-                     $"{s.Gutart} · {plaetze} / {s.Lademeter.ToString("0.0", Deutsch)} Ldm";
+                     $"{s.Gutart} · {plaetze} / {s.Lademeter.ToString("0.0", Deutsch)} Ldm · {s.PreisText}";
             bool offen = string.IsNullOrWhiteSpace(s.Status) || string.Equals(s.Status, "Offen", StringComparison.OrdinalIgnoreCase);
             Status = s.Status;
             StatusSichtbar = offen ? Visibility.Collapsed : Visibility.Visible;
@@ -1211,7 +1211,7 @@ namespace Disposio.Views
     {
         private static readonly CultureInfo Deutsch = CultureInfo.GetCultureInfo("de-DE");
 
-        public SendungDetailsAnzeige(bool aufgeklappt, SendungEntwurf? d, string? fehler)
+        public SendungDetailsAnzeige(bool aufgeklappt, SendungEntwurf? d, string? fehler, SendungUebersicht? zeile = null)
         {
             Sichtbar = aufgeklappt ? Visibility.Visible : Visibility.Collapsed;
             PfeilGlyph = aufgeklappt ? "\uE70E" : "\uE70D";   // Chevron hoch / runter
@@ -1268,7 +1268,12 @@ namespace Disposio.Views
             {
                 d.Auftragsnummer,
                 string.IsNullOrWhiteSpace(d.Kundenreferenz) ? null : $"Ref. {d.Kundenreferenz}",
-                $"Warenwert {d.Warenwert.ToString("N2", Deutsch)} €"
+                $"Warenwert {d.Warenwert.ToString("N2", Deutsch)} €",
+                // US-36 #286: Preis aus der Preisliste, beim Speichern in D03 berechnet.
+                zeile is null ? null
+                    : zeile.PreisBrutto is decimal brutto
+                        ? $"Preis {zeile.PreisText} ({brutto.ToString("C", Deutsch)} brutto)"
+                        : "ohne Preis (wird beim nächsten Speichern in D03 berechnet)"
             }.Where(teil => teil is not null));
             string art = d.Prioritaet switch
             {

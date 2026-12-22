@@ -43,7 +43,9 @@ public sealed class SendungRepository
                    COALESCE(t.status IN ('Geplant', 'Zugewiesen')
                             AND NOT EXISTS (SELECT 1 FROM public.tourstopp st WHERE st.tour_id = t.tour_id
                                             AND (st.ist_ankunft IS NOT NULL OR st.ist_abfahrt IS NOT NULL)), false),
-                   t.status
+                   t.status,
+                   -- US-36 #286: gespeicherter Preis (Migration 027)
+                   a.preis_netto, a.preis_brutto
             FROM public.auftrag a
             LEFT JOIN public.kunde k ON k.kunde_id = a.kunde_id AND k.unternehmen_id = a.unternehmen_id
             LEFT JOIN public.tour t ON t.tour_id = a.tour_id AND t.unternehmen_id = a.unternehmen_id
@@ -89,7 +91,9 @@ public sealed class SendungRepository
                 FahrerId = row[19] is string fahrerId ? long.Parse(fahrerId, CultureInfo.InvariantCulture) : null,
                 FahrzeugId = row[20] is string fahrzeugId ? long.Parse(fahrzeugId, CultureInfo.InvariantCulture) : null,
                 TourBearbeitbar = row[21] == "t",
-                TourStatus = row[22]
+                TourStatus = row[22],
+                PreisNetto = row[23] is string netto ? decimal.Parse(netto, CultureInfo.InvariantCulture) : null,
+                PreisBrutto = row[24] is string brutto ? decimal.Parse(brutto, CultureInfo.InvariantCulture) : null
             });
         }
 
@@ -203,7 +207,12 @@ public sealed class SendungRepository
     /// <returns>Die Id der Sendung.</returns>
     /// <exception cref="ArgumentException">Ungültige Eingaben, Kunde gehört nicht zur Firma oder Sendung ist schon verplant.</exception>
     /// <exception cref="NummerVergebenException">Auftrags- oder Kundennummer gibt es in der Firma schon.</exception>
-    public async Task<long> SpeichernAsync(SendungEntwurf entwurf, long? id, CancellationToken cancellationToken = default)
+    /// <param name="preis">
+    /// Berechneter Preis (US-36 #285, Migration 027) oder null, wenn keiner berechnet werden konnte. Wird mit der
+    /// Sendung gespeichert und beim Bearbeiten neu gesetzt; spätere Änderungen der Preisliste ändern ihn nicht (#311).
+    /// </param>
+    public async Task<long> SpeichernAsync(SendungEntwurf entwurf, long? id, PreisErgebnis? preis = null,
+        CancellationToken cancellationToken = default)
     {
         // Erst die Eingaben (ohne Datenbank), dann die Rechte (mit Datenbank) prüfen.
         SendungEntwurf e = Pruefen(entwurf);
@@ -252,7 +261,19 @@ public sealed class SendungRepository
             })
             : null;
 
-        // $1 Firma, $2 Konto, $3 Sendung (JSON), $4 neuer Kunde (JSON oder null), $5 bestehender Kunde, $6 Sendungs-Id (null = neu).
+        // Preis als JSON ($8). Ohne Preis: leeres Objekt, dann sind alle Preisspalten leer.
+        string preisJson = preis is null ? "{}" : JsonSerializer.Serialize(new
+        {
+            preisliste_id = preis.PreislisteId,
+            entfernung_km = preis.EntfernungKm,
+            preis_netto = preis.Netto,
+            preis_mwst = preis.Mwst,
+            preis_brutto = preis.Brutto,
+            aufschluesselung = JsonDocument.Parse(preis.AufschluesselungJson()).RootElement
+        });
+
+        // $1 Firma, $2 Konto, $3 Sendung (JSON), $4 neuer Kunde (JSON oder null), $5 bestehender Kunde, $6 Sendungs-Id (null = neu),
+        // $7 Rolle, $8 Preis (JSON).
         // „frei“ liefert nur eine Zeile, wenn eine neue Sendung angelegt wird oder die bestehende zur Firma gehört
         // und noch keiner Tour zugeordnet ist. Ohne diese Zeile wird gar nichts gespeichert, auch kein neuer Kunde.
         const string query = """
@@ -266,6 +287,9 @@ public sealed class SendungRepository
                     stapelbar boolean, drehbar boolean, gefahrgut boolean, versicherung boolean,
                     ladehilfsmitteltausch boolean, zollrelevanz boolean, lade_entladeequipment text,
                     prioritaet text, status text)
+            ), p AS (
+                SELECT * FROM jsonb_to_record($8::jsonb) AS x(preisliste_id bigint, entfernung_km numeric, preis_netto numeric,
+                    preis_mwst numeric, preis_brutto numeric, aufschluesselung jsonb)
             ), frei AS (
                 SELECT 1 AS ok
                 WHERE $6::bigint IS NULL
@@ -288,13 +312,16 @@ public sealed class SendungRepository
                     abholdatum, lieferdatum, abholfenster_von, abholfenster_bis, lieferfenster_von, lieferfenster_bis,
                     gewicht_kg, laenge_m, breite_m, hoehe_m, verpackungstyp, anzahl, gutart, temperatur_min_c, temperatur_max_c,
                     stapelbar, drehbar, gefahrgut, warenwert, versicherung, ansprechpartner, avisierung_erforderlich,
-                    ladehilfsmitteltausch, lade_entladeequipment, zollrelevanz, status, prioritaet, unternehmen_id)
+                    ladehilfsmitteltausch, lade_entladeequipment, zollrelevanz, status, prioritaet, unternehmen_id,
+                    preisliste_id, entfernung_km, preis_netto, preis_mwst, preis_brutto, preis_aufschluesselung, preis_berechnet_am)
                 SELECT e.auftragsnummer, kw.kunde_id, e.kundenreferenz, e.abholadresse, e.lieferadresse,
                     e.abholdatum, e.lieferdatum, e.abholfenster_von, e.abholfenster_bis, e.lieferfenster_von, e.lieferfenster_bis,
                     e.gewicht_kg, e.laenge_m, e.breite_m, e.hoehe_m, e.verpackungstyp, e.anzahl, e.gutart, e.temperatur_min_c, e.temperatur_max_c,
                     e.stapelbar, e.drehbar, e.gefahrgut, e.warenwert, e.versicherung, e.ansprechpartner, e.avisierung_erforderlich,
-                    e.ladehilfsmitteltausch, e.lade_entladeequipment, e.zollrelevanz, e.status, e.prioritaet, $1::bigint
-                FROM e, kunde_wahl kw
+                    e.ladehilfsmitteltausch, e.lade_entladeequipment, e.zollrelevanz, e.status, e.prioritaet, $1::bigint,
+                    p.preisliste_id, p.entfernung_km, p.preis_netto, p.preis_mwst, p.preis_brutto, p.aufschluesselung,
+                    CASE WHEN p.preis_netto IS NULL THEN NULL ELSE now() END
+                FROM e, p, kunde_wahl kw
                 WHERE $6::bigint IS NULL
                 RETURNING auftrag_id, auftragsnummer
             ), geaendert AS (
@@ -311,8 +338,11 @@ public sealed class SendungRepository
                     versicherung = e.versicherung, ansprechpartner = e.ansprechpartner,
                     avisierung_erforderlich = e.avisierung_erforderlich, ladehilfsmitteltausch = e.ladehilfsmitteltausch,
                     lade_entladeequipment = e.lade_entladeequipment, zollrelevanz = e.zollrelevanz,
-                    prioritaet = e.prioritaet
-                FROM e, kunde_wahl kw
+                    prioritaet = e.prioritaet,
+                    preisliste_id = p.preisliste_id, entfernung_km = p.entfernung_km, preis_netto = p.preis_netto,
+                    preis_mwst = p.preis_mwst, preis_brutto = p.preis_brutto, preis_aufschluesselung = p.aufschluesselung,
+                    preis_berechnet_am = CASE WHEN p.preis_netto IS NULL THEN NULL ELSE now() END
+                FROM e, p, kunde_wahl kw
                 WHERE a.auftrag_id = $6::bigint AND a.unternehmen_id = $1::bigint AND a.tour_id IS NULL
                 RETURNING a.auftrag_id, a.auftragsnummer
             ), ergebnis AS (
@@ -336,7 +366,8 @@ public sealed class SendungRepository
             kundeJson,
             e.KundeId is long kundeId ? Text(kundeId) : null,
             id is long auftragId ? Text(auftragId) : null,
-            zugriff.Rolle                                   // $7 Rolle fürs Aktionsprotokoll (#222)
+            zugriff.Rolle,                                  // $7 Rolle fürs Aktionsprotokoll (#222)
+            preisJson                                       // $8 Preis (US-36)
         };
 
         try

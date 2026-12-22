@@ -24,6 +24,13 @@ namespace Disposio.Views
 
         private readonly FirmenAnsichtKontext _kontext;
         private readonly SendungRepository _repository = new();
+
+        // US-36: Preis aus der Preisliste. Liste und Ergebnis werden gemerkt, damit Zusammenfassung und Speichern
+        // nicht doppelt rechnen; ändert sich eine Eingabe, ist der Entwurf ein anderer und es wird neu gerechnet.
+        private readonly PreisRepository _preise = new();
+        private Preisliste? _preisliste;
+        private (SendungEntwurf Fuer, PreisErgebnis? Preis, string? Hinweis)? _preisStand;
+        private int _preisAnzeige;   // zählt hoch, damit eine alte Berechnung keine neuere Anzeige überschreibt
         private readonly long? _id;
         private CancellationTokenSource? _abbruch;
         private bool _speichert;
@@ -419,13 +426,20 @@ namespace Disposio.Views
             _speichert = true;
             SpeichernButton.IsEnabled = false;
             object? beschriftung = SpeichernButton.Content;
-            SpeichernButton.Content = "Wird gespeichert …";
+            SpeichernButton.Content = "Preis wird berechnet …";
             try
             {
-                long auftragId = await _repository.SpeichernAsync(entwurf, _id);
+                // US-36 #285: Preis berechnen und mitspeichern. Geht das nicht (keine Preisliste, Adresse nicht
+                // gefunden, Einzelangebot), wird die Sendung trotzdem gespeichert – ohne Preis und mit Hinweis.
+                (PreisErgebnis? preis, string? preisHinweis) = await PreisErmittelnAsync(entwurf);
+                SpeichernButton.Content = "Wird gespeichert …";
+                long auftragId = await _repository.SpeichernAsync(entwurf, _id, preis);
                 string meldung = _id is null
                     ? $"Sendung {entwurf.Auftragsnummer} wurde angelegt."
                     : $"Sendung {entwurf.Auftragsnummer} wurde gespeichert.";
+                meldung += preis is not null
+                    ? $" Preis: {preis.Netto.ToString("C", Deutsch)} netto."
+                    : $" Ohne Preis gespeichert: {preisHinweis}";
 
                 // Neue Sendung: jetzt die vorgemerkten Dokumente hochladen. Scheitert eine Datei, ist die Sendung
                 // trotzdem gespeichert – die Meldung nennt die Datei, sie kann in D02 oder D03 nachgereicht werden.
@@ -943,7 +957,137 @@ namespace Disposio.Views
             if (dokumente.Count == 0)
                 dokumente.Add(("Dokumente", "keine"));
             Bereich("Dokumente", 3, dokumente);
+
+            // US-36: Preis als eigener Bereich, wird im Hintergrund berechnet (Preisliste + Entfernung über TomTom).
+            var preisInhalt = new StackPanel { Spacing = 6 };
+            preisInhalt.Children.Add(PreisTitel());
+            preisInhalt.Children.Add(new TextBlock { Text = "Preis wird berechnet …", Style = Stil("HinweisText") });
+            ZusammenfassungListe.Children.Add(new Border
+            {
+                Background = Ressource("InputBrush"),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(16, 12, 16, 14),
+                Child = preisInhalt
+            });
+            _ = PreisInZusammenfassungAsync(preisInhalt);
         }
+
+        // ---- Preis (US-36 #283–#286) ----
+
+        // Preis für den Entwurf. Gibt (Preis, null) oder (null, Hinweis warum nicht) zurück.
+        private async Task<(PreisErgebnis? Preis, string? Hinweis)> PreisErmittelnAsync(SendungEntwurf entwurf)
+        {
+            if (_preisStand is { } stand && stand.Fuer == entwurf)
+                return (stand.Preis, stand.Hinweis);
+
+            (PreisErgebnis?, string?) ergebnis;
+            try
+            {
+                _preisliste ??= await _preise.LadenAsync();
+                (decimal km, bool geschaetzt) = await Entfernungsrechner.BerechnenAsync(
+                    entwurf.Abholadresse, entwurf.Lieferadresse, _preisliste.Umwegfaktor);
+                ergebnis = (PreisRechner.Berechnen(_preisliste, entwurf, km, geschaetzt), null);
+            }
+            catch (Exception fehler) when (fehler is PreislisteFehltException or EntfernungException or ArgumentException)
+            {
+                ergebnis = (null, fehler.Message);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                // Keine technischen Details. Beim nächsten Versuch wird neu gerechnet.
+                return (null, "Der Preis konnte gerade nicht berechnet werden (Verbindung prüfen).");
+            }
+            _preisStand = (entwurf, ergebnis.Item1, ergebnis.Item2);
+            return ergebnis;
+        }
+
+        private async Task PreisInZusammenfassungAsync(StackPanel inhalt)
+        {
+            int nummer = ++_preisAnzeige;
+            (PreisErgebnis? preis, string? hinweis) ergebnis;
+            try
+            {
+                ergebnis = await PreisErmittelnAsync(EntwurfLesen());
+            }
+            catch (ArgumentException fehler)
+            {
+                ergebnis = (null, fehler.Message);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                _kontext.ZugriffBeenden();
+                return;
+            }
+            if (nummer != _preisAnzeige)
+                return;   // Inzwischen neu aufgebaut.
+
+            inhalt.Children.Clear();
+            inhalt.Children.Add(PreisTitel());
+            if (ergebnis.preis is not PreisErgebnis p)
+            {
+                inhalt.Children.Add(new TextBlock
+                {
+                    Text = $"{ergebnis.hinweis} Die Sendung kann trotzdem gespeichert werden, dann ohne Preis.",
+                    Style = Stil("HinweisText"),
+                    TextWrapping = TextWrapping.Wrap
+                });
+                return;
+            }
+
+            foreach (PreisPosten posten in p.Posten)
+                inhalt.Children.Add(PreisZeile($"{posten.Code} {posten.Bezeichnung}".Replace("GF ", ""), posten.Betrag, false));
+            if (p.MindestpreisAngewendet)
+                inhalt.Children.Add(PreisZeile("Mindestpreis angewendet", p.Netto - p.SummeVorMindestpreis, false));
+            inhalt.Children.Add(PreisZeile("Preis netto", p.Netto, true));
+            inhalt.Children.Add(PreisZeile("Mehrwertsteuer", p.Mwst, false));
+            inhalt.Children.Add(PreisZeile("Preis brutto", p.Brutto, true));
+
+            string info = $"Frachtpflichtiges Gewicht {p.FrachtGewichtKg.ToString("N0", Deutsch)} kg · Entfernung "
+                          + $"{p.EntfernungKm.ToString("N0", Deutsch)} km"
+                          + (p.EntfernungGeschaetzt ? " (geschätzt: Luftlinie × Umwegfaktor, Route nicht verfügbar)" : " (Lkw-Route)");
+            inhalt.Children.Add(new TextBlock { Text = info, Style = Stil("HinweisText"), TextWrapping = TextWrapping.Wrap });
+        }
+
+        private static TextBlock PreisTitel() => new()
+        {
+            Text = "Preis",
+            Style = Stil("NormalText"),
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+        };
+
+        private static Grid PreisZeile(string bezeichnung, decimal betrag, bool hervorheben)
+        {
+            var zeile = new Grid { ColumnSpacing = 16 };
+            zeile.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            zeile.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var text = new TextBlock
+            {
+                Text = bezeichnung,
+                Style = Stil(hervorheben ? "NormalText" : "HinweisText"),
+                TextWrapping = TextWrapping.Wrap
+            };
+            var wert = new TextBlock
+            {
+                Text = betrag.ToString("C", Deutsch),
+                Style = Stil("NormalText"),
+                HorizontalAlignment = HorizontalAlignment.Right
+            };
+            if (hervorheben)
+            {
+                text.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                wert.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+            }
+            Grid.SetColumn(wert, 1);
+            zeile.Children.Add(text);
+            zeile.Children.Add(wert);
+            return zeile;
+        }
+
+        private static Style Stil(string schluessel) => (Style)Application.Current.Resources[schluessel];
 
         // Ein Bereich der Zusammenfassung: Überschrift mit „Ändern“ und darunter Beschriftung / Wert.
         private void Bereich(string titel, int schritt, List<(string Label, string Wert)> zeilen)

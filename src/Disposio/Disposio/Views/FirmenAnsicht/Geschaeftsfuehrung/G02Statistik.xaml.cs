@@ -18,6 +18,7 @@ namespace Disposio.Views
     {
         private readonly FirmenAnsichtKontext _kontext;
         private readonly IStatistikRepository _repository = new StatistikRepository();
+        private readonly UmsatzRepository _umsatz = new();
         // Der zuletzt angezeigte Monat. Ein PDF dieses Monats braucht keine zweite Abfrage.
         private MonatsStatistik? _angezeigt;
         // Jede Monatsabfrage bekommt eine Nummer. Kommt eine ältere Antwort zu spät, wird sie verworfen.
@@ -100,6 +101,7 @@ namespace Disposio.Views
                 ZeilenListe.ItemsSource = StatistikTexte.Zeilen(statistik).Select(zeile => new StatistikAnzeigeZeile(zeile)).ToList();
                 MonatPdfButton.IsEnabled = true;
                 Laden(false, "");
+                await UmsatzAnzeigenAsync(monat, anfrage);
             }
             catch (UnauthorizedAccessException)
             {
@@ -113,6 +115,34 @@ namespace Disposio.Views
 
                 ZeilenListe.ItemsSource = null;
                 Laden(false, "Die Statistik für diesen Monat konnte nicht geladen werden. Bitte versuchen Sie es erneut.");
+            }
+        }
+
+        // US-36 #287: Umsatz des Monats (Lieferdatum im Monat). Ein Fehler hier lässt die Statistik oben stehen.
+        private async Task UmsatzAnzeigenAsync(DateOnly monat, int anfrage)
+        {
+            var von = new DateOnly(monat.Year, monat.Month, 1);
+            UmsatzTitel.Text = $"Umsatz {StatistikTexte.Lang(monat)}";
+            UmsatzAnzeige.Hinweis(UmsatzInhalt, "Umsatz wird geladen …");
+            try
+            {
+                UmsatzAuswertung umsatz = await _umsatz.FirmaLadenAsync(von, von.AddMonths(1).AddDays(-1));
+                if (anfrage == _anfrage)
+                    UmsatzAnzeige.Fuellen(UmsatzInhalt, umsatz);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                _kontext.ZugriffBeenden();
+            }
+            catch (UmsatzNichtVerfuegbarException fehler)
+            {
+                if (anfrage == _anfrage)
+                    UmsatzAnzeige.Hinweis(UmsatzInhalt, fehler.Message, fehler: true);
+            }
+            catch (Exception)
+            {
+                if (anfrage == _anfrage)
+                    UmsatzAnzeige.Hinweis(UmsatzInhalt, "Der Umsatz konnte nicht geladen werden. Bitte versuchen Sie es erneut.", fehler: true);
             }
         }
 
