@@ -48,6 +48,7 @@ public static class AnsichtenKatalog
         new("F07", null, "Fahrzeugdokumente", "Dokumente je Fahrzeug mit Nummer/Bezeichnung, Ablaufdatum und Datei erfassen.", FirmenRolle.Fuhrparkmanager, "F01"),
         new("F09", null, "Fahrzeughistorie", "Behobene Schäden eines Fahrzeugs mit Datum, Dauer, Notiz und Kosten nachvollziehen.", FirmenRolle.Fuhrparkmanager, "F01"),
         new("F08", "Schäden & Mängel", "Schäden & Mängel", "Alle offenen Schäden und Mängel der Fahrzeuge überblicken, nicht fahrbereite zuerst.", FirmenRolle.Fuhrparkmanager),
+        new("F10", "Fristen & Termine", "Fristen & Termine", "Alle anstehenden Ablauftermine der Fahrzeugdokumente im ganzen Fuhrpark nach Datum sortiert überblicken.", FirmenRolle.Fuhrparkmanager),
 
         // Disponent
         new("D01", "Tagesübersicht", "Tagesübersicht", "Schichtbeginn: Nachtgeschehen und Handlungsbedarf erfassen.", FirmenRolle.Disponent),

@@ -18,6 +18,9 @@ namespace Disposio.Views
     // F07 „Fahrzeugdokumente“ (#191). Startwert: Fahrzeug-Id aus F01. Die Rechteprüfung (Fuhrparkmanager, nur eigene
     // Firma) steckt im FahrzeugdokumentRepository. Das Formular prüft Pflichtfelder und umrandet Fehler rot;
     // Grenzen und Dateityp prüft das Repository noch einmal. Entfernen fragt vorher per ContentDialog nach.
+    // #193: Abgelaufene (rot) und bald ablaufende Dokumente (orange, BaldAblaufendTage) werden in der Liste markiert,
+    // darüber fasst eine Hinweiskarte zusammen, wie viele betroffen sind.
+    // #195: „Verlängern …“ je Dokument mit Ablaufdatum öffnet DokumentVerlaengernDialog (neues Datum, optional neuer Nachweis).
     public sealed partial class F07Fahrzeugdokumente : UserControl
     {
         private static readonly CultureInfo Deutsch = CultureInfo.GetCultureInfo("de-DE");
@@ -170,18 +173,52 @@ namespace Disposio.Views
         private void Anzeigen()
         {
             DateOnly heute = DateOnly.FromDateTime(DateTime.Today);
-            int abgelaufen = _dokumente.Count(d => d.IstAbgelaufen(heute));
+            int abgelaufen = _dokumente.Count(d => d.Frist(heute) == DokumentFrist.Abgelaufen);
+            int bald = _dokumente.Count(d => d.Frist(heute) == DokumentFrist.LaeuftBaldAb);
             ListeTitel.Text = $"Dokumente von {GewaehltesKennzeichen}";
             DokumentListe.ItemsSource = _dokumente.Select(d => new FahrzeugdokumentZeile(d, heute)).ToList();
             LeerText.Text = "Für dieses Fahrzeug sind noch keine Dokumente erfasst. Erfassen Sie das erste Dokument unten.";
             LeerText.Visibility = _dokumente.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             FormularKarte.Visibility = Visibility.Visible;
-            if (_dokumente.Count > 0)
-                Status(abgelaufen == 0
-                    ? $"{_dokumente.Count} Dokumente"
-                    : $"{_dokumente.Count} Dokumente · {abgelaufen} abgelaufen");
-            else
+            FristenAnzeigen(abgelaufen, bald);
+
+            if (_dokumente.Count == 0)
+            {
                 Status("");
+                return;
+            }
+            var teile = new List<string> { _dokumente.Count == 1 ? "1 Dokument" : $"{_dokumente.Count} Dokumente" };
+            if (abgelaufen > 0)
+                teile.Add($"{abgelaufen} abgelaufen");
+            if (bald > 0)
+                teile.Add(bald == 1 ? "1 läuft bald ab" : $"{bald} laufen bald ab");
+            Status(string.Join(" · ", teile));
+        }
+
+        // #193: Hinweiskarte über der Liste, solange Dokumente abgelaufen sind oder bald ablaufen.
+        // Rot, sobald eines abgelaufen ist, sonst orange (gleiche Ampelfarben wie Wartung und Schäden).
+        private void FristenAnzeigen(int abgelaufen, int bald)
+        {
+            if (abgelaufen == 0 && bald == 0)
+            {
+                FristKarte.Visibility = Visibility.Collapsed;
+                return;
+            }
+            WartungsAmpel ampel = abgelaufen > 0 ? WartungsAmpel.Ueberfaellig : WartungsAmpel.BaldFaellig;
+            FristKarte.BorderBrush = WartungsAmpelFarben.Pinsel(ampel);
+            FristPunkt.Fill = WartungsAmpelFarben.Pinsel(ampel);
+
+            var teile = new List<string>();
+            if (abgelaufen > 0)
+                teile.Add(abgelaufen == 1 ? "1 Dokument ist abgelaufen" : $"{abgelaufen} Dokumente sind abgelaufen");
+            if (bald > 0)
+                teile.Add(bald == 1
+                    ? $"1 Dokument läuft in den nächsten {FahrzeugdokumentWerte.BaldAblaufendTage} Tagen ab"
+                    : $"{bald} Dokumente laufen in den nächsten {FahrzeugdokumentWerte.BaldAblaufendTage} Tagen ab");
+            FristTitel.Text = string.Join(" · ", teile);
+            FristText.Text = "Die betroffenen Dokumente sind in der Liste markiert. Nach der Verlängerung über „Bearbeiten“ " +
+                             "das neue Ablaufdatum eintragen.";
+            FristKarte.Visibility = Visibility.Visible;
         }
 
         // ---- Liste: Bearbeiten, Entfernen, Herunterladen ----
@@ -204,6 +241,33 @@ namespace Disposio.Views
             DateiAnzeigen();
             SpeichernButton.Content = "Änderungen speichern";
             FormularKarte.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.1 });
+        }
+
+        // #195: Dialog für die Verlängerung. Danach neu laden, damit Markierung und Hinweiskarte stimmen.
+        private async void Verlaengern_Click(object sender, RoutedEventArgs e)
+        {
+            if (_arbeitet || Dokument(sender) is not Fahrzeugdokument d || d.Ablaufdatum is null)
+                return;
+            _arbeitet = true;
+            try
+            {
+                DateOnly? neu = await DokumentVerlaengernDialog.ZeigenAsync(XamlRoot, d, GewaehltesKennzeichen, _repository);
+                if (neu is not DateOnly datum)
+                    return;
+                // Ein offenes Formular zu diesem Dokument hätte noch das alte Datum: verwerfen.
+                if (_bearbeitet?.Id == d.Id)
+                    FormularLeeren();
+                await LadenAsync();
+                Status($"„{d.Nummer}“ wurde verlängert, gültig bis {datum.ToString("dd.MM.yyyy", Deutsch)}.");
+            }
+            catch (UnauthorizedAccessException)
+            {
+                _kontext.ZugriffBeenden();
+            }
+            finally
+            {
+                _arbeitet = false;
+            }
         }
 
         private async void Entfernen_Click(object sender, RoutedEventArgs e)
@@ -580,6 +644,39 @@ namespace Disposio.Views
             : $"{Math.Max(1, bytes / 1024).ToString(Deutsch)} KB";
     }
 
+    // #193/#194: Darstellung einer Dokumentfrist, gemeinsam für F07 und F10. Abgelaufen = rot, läuft bald ab = orange,
+    // gültig = grün (nur in F10 als Plakette), gleiche Farben wie die Wartungsampel.
+    public static class DokumentFristDarstellung
+    {
+        public static bool IstMarkiert(DokumentFrist frist) => frist is DokumentFrist.Abgelaufen or DokumentFrist.LaeuftBaldAb;
+
+        public static WartungsAmpel Ampel(DokumentFrist frist) => frist switch
+        {
+            DokumentFrist.Abgelaufen => WartungsAmpel.Ueberfaellig,
+            DokumentFrist.LaeuftBaldAb => WartungsAmpel.BaldFaellig,
+            DokumentFrist.Gueltig => WartungsAmpel.Geplant,
+            _ => WartungsAmpel.KeinTermin
+        };
+
+        public static SolidColorBrush Farbe(DokumentFrist frist) => WartungsAmpelFarben.Pinsel(Ampel(frist));
+
+        // Leicht getönter Zeilenhintergrund für markierte Dokumente, sonst durchsichtig.
+        public static SolidColorBrush Hintergrund(DokumentFrist frist) => IstMarkiert(frist)
+            ? WartungsAmpelFarben.Pinsel(Ampel(frist), 0.08)
+            : new SolidColorBrush(Colors.Transparent);
+
+        // tage: Tage bis zum Ablauf (negativ = abgelaufen), null = läuft nicht ab.
+        public static string Text(DokumentFrist frist, int? tage) => (frist, tage ?? 0) switch
+        {
+            (DokumentFrist.Abgelaufen, -1) => "Seit gestern abgelaufen",
+            (DokumentFrist.Abgelaufen, int t) => $"Seit {-t} Tagen abgelaufen",
+            (DokumentFrist.LaeuftBaldAb or DokumentFrist.Gueltig, 0) => "Läuft heute ab",
+            (DokumentFrist.LaeuftBaldAb or DokumentFrist.Gueltig, 1) => "Läuft morgen ab",
+            (DokumentFrist.LaeuftBaldAb or DokumentFrist.Gueltig, int t) => $"Läuft in {t} Tagen ab",
+            _ => ""
+        };
+    }
+
     // Eine Zeile der Dokumentliste, schon als Text.
     public sealed class FahrzeugdokumentZeile
     {
@@ -593,12 +690,22 @@ namespace Disposio.Views
             Bemerkung = d.Bemerkung ?? "";
             BemerkungSichtbar = Bemerkung.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             GueltigBis = d.Ablaufdatum is DateOnly datum ? datum.ToString("dd.MM.yyyy", Deutsch) : "läuft nicht ab";
-            AbgelaufenSichtbar = d.IstAbgelaufen(heute) ? Visibility.Visible : Visibility.Collapsed;
+
+            // #193: abgelaufen = rot, läuft bald ab = orange. Die Zeile bekommt einen farbigen Rand links und einen
+            // leicht getönten Hintergrund, unter dem Datum steht, wie lange es noch gilt bzw. seit wann es abgelaufen ist.
+            DokumentFrist frist = d.Frist(heute);
+            bool markiert = DokumentFristDarstellung.IstMarkiert(frist);
+            FristText = DokumentFristDarstellung.Text(frist, d.TageBisAblauf(heute));
+            FristSichtbar = markiert ? Visibility.Visible : Visibility.Collapsed;
+            FristFarbe = DokumentFristDarstellung.Farbe(frist);
+            ZeilenHintergrund = DokumentFristDarstellung.Hintergrund(frist);
             DateiText = d.Dateiname ?? "Datei";
             DateiSichtbar = d.HatDatei ? Visibility.Visible : Visibility.Collapsed;
             OhneDateiSichtbar = d.HatDatei ? Visibility.Collapsed : Visibility.Visible;
             BearbeitenBeschreibung = $"{d.Art} {d.Nummer} bearbeiten";
             EntfernenBeschreibung = $"{d.Art} {d.Nummer} entfernen";
+            VerlaengernSichtbar = d.Ablaufdatum is null ? Visibility.Collapsed : Visibility.Visible;
+            VerlaengernBeschreibung = $"{d.Art} {d.Nummer} verlängern";
         }
 
         public long Id { get; }
@@ -607,11 +714,16 @@ namespace Disposio.Views
         public string Bemerkung { get; }
         public Visibility BemerkungSichtbar { get; }
         public string GueltigBis { get; }
-        public Visibility AbgelaufenSichtbar { get; }
+        public string FristText { get; }
+        public Visibility FristSichtbar { get; }
+        public SolidColorBrush FristFarbe { get; }
+        public SolidColorBrush ZeilenHintergrund { get; }
         public string DateiText { get; }
         public Visibility DateiSichtbar { get; }
         public Visibility OhneDateiSichtbar { get; }
         public string BearbeitenBeschreibung { get; }
         public string EntfernenBeschreibung { get; }
+        public Visibility VerlaengernSichtbar { get; }
+        public string VerlaengernBeschreibung { get; }
     }
 }

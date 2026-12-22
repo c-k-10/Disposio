@@ -415,6 +415,7 @@ namespace Disposio.Views
             "F01" or "L02" => "\uE804",                   // Fahrzeug
             "F03" => "\uE77B",                            // Fahrer
             "F04" => "\uE90F",                            // Wartung
+            "F10" => "\uE787",                            // Kalender (Fristen & Termine)
             "G02" or "L05" => "\uE9D2",                   // Kennzahlen
             "K01" => "\uE716",                            // Benutzer
             "K06" => "\uE902",                            // Abteilungen
