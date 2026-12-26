@@ -35,9 +35,219 @@ public sealed class PreisRepository
         """;
 
     private const string ZuschlaegeQuery = """
-        SELECT code, bezeichnung, art, wert, mindestbetrag
+        SELECT code, bezeichnung, art, wert, mindestbetrag, bedingung
         FROM public.preisliste_zuschlag WHERE preisliste_id = $1::bigint ORDER BY code
         """;
+
+    // ---- G03 „Preisliste“ (US-36 #284): Versionen ansehen (Inhaber, Kundenadmin), neue anlegen (nur Inhaber) ----
+
+    // Alle Versionen der Firma, neueste zuerst. Bis = Tag vor der nächsten Version. $1 Firma.
+    private const string VersionenQuery = """
+        SELECT p.preisliste_id, p.name, to_char(p.gueltig_ab, 'YYYY-MM-DD'),
+               to_char(lead(p.gueltig_ab) OVER (ORDER BY p.gueltig_ab) - 1, 'YYYY-MM-DD'),
+               to_char((now() AT TIME ZONE 'Europe/Berlin')::date, 'YYYY-MM-DD')
+        FROM public.preisliste p
+        WHERE p.unternehmen_id = $1::bigint
+        ORDER BY p.gueltig_ab DESC
+        """;
+
+    // Kopf einer Version, nur aus der eigenen Firma. $1 Firma, $2 Version.
+    private const string KopfQuery = """
+        SELECT p.preisliste_id, p.mindestpreis, p.volumenfaktor_kg_m3, p.umwegfaktor, p.mwst_satz
+        FROM public.preisliste p
+        WHERE p.unternehmen_id = $1::bigint AND p.preisliste_id = $2::bigint
+        """;
+
+    // Neue Version anlegen ($2 NULL) oder geplante Version ändern ($2 = Id; nur solange sie noch nicht gilt).
+    // Klassen/Zuschläge: Klassen, die es nicht mehr gibt, löschen; alle anderen einfügen oder ändern. Die Schlüssel
+    // von Löschen und Einfügen überschneiden sich nie, deshalb geht das in einem Befehl. Mit Aktionsprotokoll.
+    // $1 Firma, $2 Version oder NULL, $3 Daten (JSON), $4 Konto, $5 Rolle.
+    private const string SpeichernQuery = """
+        WITH d AS (
+            SELECT * FROM jsonb_to_record($3::jsonb) AS x(name text, gueltig_ab date, mindestpreis numeric,
+                volumenfaktor numeric, umwegfaktor numeric, mwst numeric)
+        ), heute AS (SELECT (now() AT TIME ZONE 'Europe/Berlin')::date AS tag
+        ), neu AS (
+            INSERT INTO public.preisliste (unternehmen_id, name, gueltig_ab, mindestpreis, volumenfaktor_kg_m3, umwegfaktor, mwst_satz)
+            SELECT $1::bigint, d.name, d.gueltig_ab, d.mindestpreis, d.volumenfaktor, d.umwegfaktor, d.mwst
+            FROM d, heute WHERE $2::bigint IS NULL AND d.gueltig_ab > heute.tag
+            RETURNING preisliste_id
+        ), geaendert AS (
+            UPDATE public.preisliste p
+            SET name = d.name, gueltig_ab = d.gueltig_ab, mindestpreis = d.mindestpreis, volumenfaktor_kg_m3 = d.volumenfaktor,
+                umwegfaktor = d.umwegfaktor, mwst_satz = d.mwst
+            FROM d, heute
+            WHERE $2::bigint IS NOT NULL AND p.preisliste_id = $2::bigint AND p.unternehmen_id = $1::bigint
+              AND p.gueltig_ab > heute.tag AND d.gueltig_ab > heute.tag
+            RETURNING p.preisliste_id
+        ), ziel AS (
+            SELECT preisliste_id FROM neu UNION ALL SELECT preisliste_id FROM geaendert
+        ), k AS (
+            SELECT * FROM jsonb_to_recordset($3::jsonb -> 'klassen') AS x(bis_kg numeric, bezeichnung text, grundpreis numeric,
+                preis_je_km numeric, maut_je_km numeric)
+        ), z AS (
+            SELECT * FROM jsonb_to_recordset($3::jsonb -> 'zuschlaege') AS x(code text, bezeichnung text, bedingung text, art text,
+                wert numeric, mindestbetrag numeric)
+        ), k_weg AS (
+            DELETE FROM public.preisliste_gewichtsklasse g USING ziel
+            WHERE g.preisliste_id = ziel.preisliste_id AND g.bis_kg NOT IN (SELECT bis_kg FROM k)
+            RETURNING 1
+        ), k_neu AS (
+            INSERT INTO public.preisliste_gewichtsklasse (preisliste_id, bis_kg, bezeichnung, grundpreis, preis_je_km, maut_je_km)
+            SELECT ziel.preisliste_id, k.bis_kg, k.bezeichnung, k.grundpreis, k.preis_je_km, k.maut_je_km FROM ziel, k
+            ON CONFLICT (preisliste_id, bis_kg) DO UPDATE SET bezeichnung = EXCLUDED.bezeichnung, grundpreis = EXCLUDED.grundpreis,
+                preis_je_km = EXCLUDED.preis_je_km, maut_je_km = EXCLUDED.maut_je_km
+            RETURNING 1
+        ), z_neu AS (
+            INSERT INTO public.preisliste_zuschlag (preisliste_id, code, bezeichnung, bedingung, art, wert, mindestbetrag)
+            SELECT ziel.preisliste_id, z.code, z.bezeichnung, z.bedingung, z.art, z.wert, z.mindestbetrag FROM ziel, z
+            ON CONFLICT (preisliste_id, code) DO UPDATE SET wert = EXCLUDED.wert, mindestbetrag = EXCLUDED.mindestbetrag
+            RETURNING 1
+        ), protokoll AS (
+            INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id, rolle)
+            SELECT 'Benutzer', CASE WHEN $2::bigint IS NULL THEN 'Preisliste angelegt' ELSE 'Preisliste geändert' END, 'Gespeichert',
+                   d.name || ', gültig ab ' || to_char(d.gueltig_ab, 'DD.MM.YYYY'), $1::bigint, NULL, $4::bigint, $5::varchar
+            FROM d, ziel
+            RETURNING 1
+        )
+        SELECT preisliste_id, (SELECT count(*) FROM k_weg), (SELECT count(*) FROM k_neu), (SELECT count(*) FROM z_neu),
+               (SELECT count(*) FROM protokoll)
+        FROM ziel
+        """;
+
+    // Geplante Version löschen (Klassen und Zuschläge gehen mit, ON DELETE CASCADE). $1 Firma, $2 Version, $3 Konto, $4 Rolle.
+    private const string LoeschenQuery = """
+        WITH weg AS (
+            DELETE FROM public.preisliste p
+            WHERE p.preisliste_id = $2::bigint AND p.unternehmen_id = $1::bigint
+              AND p.gueltig_ab > (now() AT TIME ZONE 'Europe/Berlin')::date
+            RETURNING p.name, p.gueltig_ab
+        ), protokoll AS (
+            INSERT INTO public.aktionsprotokoll (akteur_art, aktion, ergebnis, detail, unternehmen_id, abteilung_id, benutzer_id, rolle)
+            SELECT 'Benutzer', 'Preisliste gelöscht', 'Gelöscht', w.name || ', gültig ab ' || to_char(w.gueltig_ab, 'DD.MM.YYYY'),
+                   $1::bigint, NULL, $3::bigint, $4::varchar
+            FROM weg w
+            RETURNING 1
+        )
+        SELECT count(*) FROM weg
+        """;
+
+    /// <summary>Alle Versionen und das heutige Datum (deutsche Zeit). Inhaber und Kundenadmin, auch bei gesperrter Firma.</summary>
+    public async Task<(IReadOnlyList<PreislisteVersion> Versionen, DateOnly Heute)> VersionenLadenAsync(CancellationToken cancellationToken = default)
+    {
+        FirmenZugriff zugriff = await AuthService.StatistikZugriffPruefenAsync(cancellationToken);
+        var rows = await Abfrage(VersionenQuery, new string?[] { Text(zugriff.UnternehmenId) }, cancellationToken);
+        DateOnly heute = DateOnly.FromDateTime(DateTime.Now);
+        var versionen = new List<PreislisteVersion>();
+        foreach (string?[] r in rows)
+        {
+            heute = Datum(Pflicht(r, 4));
+            versionen.Add(new PreislisteVersion(long.Parse(Pflicht(r, 0), CultureInfo.InvariantCulture), Pflicht(r, 1),
+                Datum(Pflicht(r, 2)), r[3] is string bis ? Datum(bis) : null));
+        }
+        return (versionen, heute);
+    }
+
+    /// <summary>Werte einer Version der eigenen Firma.</summary>
+    public async Task<Preisliste> VersionLadenAsync(long id, CancellationToken cancellationToken = default)
+    {
+        FirmenZugriff zugriff = await AuthService.StatistikZugriffPruefenAsync(cancellationToken);
+        var kopf = await Abfrage(KopfQuery, new string?[] { Text(zugriff.UnternehmenId), Text(id) }, cancellationToken);
+        if (kopf.Count == 0)
+            throw new ArgumentException("Diese Preisliste gibt es nicht (mehr).");
+        return await DetailsAsync(kopf[0], cancellationToken);
+    }
+
+    /// <summary>Neue Version anlegen (id null) oder geplante ändern. Nur Inhaber/Geschäftsführer. Gibt die Id zurück.</summary>
+    /// <exception cref="ArgumentException">Regel verletzt, Datum schon belegt oder Version gilt schon.</exception>
+    public async Task<long> SpeichernAsync(long? id, string name, DateOnly gueltigAb, Preisliste werte,
+        CancellationToken cancellationToken = default)
+    {
+        FirmenZugriff zugriff = await AuthService.FirmenZugriffPruefenAsync(FirmenRolle.Inhaber, cancellationToken);
+        DateOnly heute = (await VersionenLadenAsync(cancellationToken)).Heute;
+        PreislisteRegeln.Pruefen(name, gueltigAb, heute, werte);
+
+        string daten = JsonSerializer.Serialize(new
+        {
+            name = name.Trim(),
+            gueltig_ab = gueltigAb.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            mindestpreis = werte.Mindestpreis,
+            volumenfaktor = werte.VolumenfaktorKgJeM3,
+            umwegfaktor = werte.Umwegfaktor,
+            mwst = werte.MwstSatz,
+            klassen = werte.Klassen.OrderBy(k => k.BisKg).Select(k => new
+            {
+                bis_kg = k.BisKg, bezeichnung = k.Bezeichnung.Trim(), grundpreis = k.Grundpreis,
+                preis_je_km = k.PreisJeKm, maut_je_km = k.MautJeKm
+            }),
+            zuschlaege = werte.Zuschlaege.Values.Select(z => new
+            {
+                code = z.Code, bezeichnung = z.Bezeichnung, bedingung = z.Bedingung, art = z.Art,
+                wert = z.Wert, mindestbetrag = z.Mindestbetrag
+            })
+        });
+        try
+        {
+            var rows = await _client.Value.QueryAsync(SpeichernQuery, new string?[]
+            {
+                Text(zugriff.UnternehmenId), id is long v ? Text(v) : null, daten,
+                BenutzerSitzung.AktuellerBenutzer is { } b ? Text(b.Id) : null, zugriff.Rolle
+            }, cancellationToken);
+            if (rows.Count == 0)
+                throw new ArgumentException(id is null
+                    ? "Die Preisliste wurde nicht gespeichert: „Gültig ab“ muss in der Zukunft liegen."
+                    : "Diese Version gilt inzwischen schon und kann nicht mehr geändert werden. Legen Sie eine neue Version an.");
+            return long.Parse(Pflicht(rows[0], 0), CultureInfo.InvariantCulture);
+        }
+        catch (NeonSqlException exception) when (exception.Code == "23505")
+        {
+            throw new ArgumentException(
+                $"Für den {gueltigAb.ToString("dd.MM.yyyy", CultureInfo.GetCultureInfo("de-DE"))} gibt es schon eine Preisliste. Bitte ein anderes Datum wählen.");
+        }
+    }
+
+    /// <summary>Geplante Version löschen. Nur Inhaber/Geschäftsführer.</summary>
+    /// <exception cref="ArgumentException">Version gilt schon oder gibt es nicht.</exception>
+    public async Task LoeschenAsync(long id, CancellationToken cancellationToken = default)
+    {
+        FirmenZugriff zugriff = await AuthService.FirmenZugriffPruefenAsync(FirmenRolle.Inhaber, cancellationToken);
+        var rows = await _client.Value.QueryAsync(LoeschenQuery, new string?[]
+        {
+            Text(zugriff.UnternehmenId), Text(id), BenutzerSitzung.AktuellerBenutzer is { } b ? Text(b.Id) : null, zugriff.Rolle
+        }, cancellationToken);
+        if (rows.Count == 0 || Pflicht(rows[0], 0) == "0")
+            throw new ArgumentException("Nur geplante Versionen, die noch nicht gelten, können gelöscht werden.");
+    }
+
+    private async Task<IReadOnlyList<string?[]>> Abfrage(string query, string?[] parameter, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _client.Value.QueryAsync(query, parameter, cancellationToken);
+        }
+        catch (NeonSqlException exception) when (exception.Code is "42P01" or "42703")
+        {
+            throw new PreislisteFehltException(
+                "Die Preisliste ist noch nicht eingerichtet: Bitte Services/027_preisliste.sql im Neon SQL Editor ausführen.", exception);
+        }
+    }
+
+    // Klassen und Zuschläge zu einem Kopf (Id, Mindestpreis, Volumenfaktor, Umwegfaktor, MwSt) laden.
+    private async Task<Preisliste> DetailsAsync(string?[] k, CancellationToken cancellationToken)
+    {
+        string id = Pflicht(k, 0);
+        var klassen = await Abfrage(KlassenQuery, new string?[] { id }, cancellationToken);
+        var zuschlaege = await Abfrage(ZuschlaegeQuery, new string?[] { id }, cancellationToken);
+        return new Preisliste(
+            long.Parse(id, CultureInfo.InvariantCulture),
+            Zahl(k, 1), Zahl(k, 2), Zahl(k, 3), Zahl(k, 4),
+            klassen.Select(r => new PreisGewichtsklasse(Zahl(r, 0), Pflicht(r, 1), Zahl(r, 2), Zahl(r, 3), Zahl(r, 4))).ToArray(),
+            zuschlaege.Select(r => new PreisZuschlag(Pflicht(r, 0), Pflicht(r, 1), Pflicht(r, 2), Zahl(r, 3),
+                    r[4] is string min ? decimal.Parse(min, CultureInfo.InvariantCulture) : null, r[5] ?? ""))
+                .ToDictionary(z => z.Code));
+    }
+
+    private static DateOnly Datum(string text) => DateOnly.ParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     /// <summary>Die gültige Preisliste der Firma.</summary>
     /// <exception cref="PreislisteFehltException">Migration 027 fehlt oder die Firma hat keine gültige Preisliste.</exception>
@@ -49,18 +259,7 @@ public sealed class PreisRepository
             var kopf = await _client.Value.QueryAsync(ListeQuery, new string?[] { Text(zugriff.UnternehmenId) }, cancellationToken);
             if (kopf.Count == 0)
                 throw new PreislisteFehltException("Für Ihre Firma ist noch keine gültige Preisliste hinterlegt.");
-            string?[] k = kopf[0];
-            string id = Pflicht(k, 0);
-
-            var klassen = await _client.Value.QueryAsync(KlassenQuery, new string?[] { id }, cancellationToken);
-            var zuschlaege = await _client.Value.QueryAsync(ZuschlaegeQuery, new string?[] { id }, cancellationToken);
-            return new Preisliste(
-                long.Parse(id, CultureInfo.InvariantCulture),
-                Zahl(k, 1), Zahl(k, 2), Zahl(k, 3), Zahl(k, 4),
-                klassen.Select(r => new PreisGewichtsklasse(Zahl(r, 0), Pflicht(r, 1), Zahl(r, 2), Zahl(r, 3), Zahl(r, 4))).ToArray(),
-                zuschlaege.Select(r => new PreisZuschlag(Pflicht(r, 0), Pflicht(r, 1), Pflicht(r, 2), Zahl(r, 3),
-                        r[4] is string min ? decimal.Parse(min, CultureInfo.InvariantCulture) : null))
-                    .ToDictionary(z => z.Code));
+            return await DetailsAsync(kopf[0], cancellationToken);
         }
         catch (NeonSqlException exception) when (exception.Code is "42P01" or "42703")
         {

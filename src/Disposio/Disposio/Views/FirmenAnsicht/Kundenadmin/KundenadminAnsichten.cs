@@ -12,6 +12,8 @@ namespace Disposio.Views
         {
             "K03" => new K03RollenUndRechte(kontext),
             "K06" => new K05Abteilungen(kontext),
+            // US-36 #284: Preise legt die Geschäftsführung fest, der Kundenadmin sieht sie nur an.
+            "K07" => new G03Preisliste(kontext, darfAendern: false),
             "K05" => new AktionsprotokollAnsicht(alleFirmen: false, key => Application.Current.Resources[key], kontext.ZugriffBeenden),
             _ => null
         };

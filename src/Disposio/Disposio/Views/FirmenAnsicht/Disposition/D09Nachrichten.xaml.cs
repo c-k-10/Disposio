@@ -342,15 +342,15 @@ namespace Disposio.Views
         {
             int laenge = EingabeBox.Text.Length;
             ZeichenText.Text = laenge == 0
-                ? "Strg + Enter sendet"
-                : $"{laenge} / {NachrichtenRepository.MaximaleLaenge} · Strg + Enter sendet";
+                ? "Enter sendet · Shift + Enter neue Zeile"
+                : $"{laenge} / {NachrichtenRepository.MaximaleLaenge} · Enter sendet · Shift + Enter neue Zeile";
         }
 
-        // Strg+Enter sendet, Enter allein macht eine neue Zeile.
+        // Enter sendet, Shift+Enter macht eine neue Zeile (die macht die TextBox dann selbst).
         private void EingabeBox_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
         {
-            bool strg = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down);
-            if (e.Key == VirtualKey.Enter && strg)
+            bool shift = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(CoreVirtualKeyStates.Down);
+            if (e.Key == VirtualKey.Enter && !shift)
             {
                 e.Handled = true;
                 Senden_Click(sender, new RoutedEventArgs());

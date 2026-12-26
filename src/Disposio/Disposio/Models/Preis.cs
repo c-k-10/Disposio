@@ -23,7 +23,78 @@ public sealed record Preisliste(
 public sealed record PreisGewichtsklasse(decimal BisKg, string Bezeichnung, decimal Grundpreis, decimal PreisJeKm, decimal MautJeKm);
 
 /// <summary>Ein Zuschlag (Z01–Z17). Art wie in der Datenbank: prozent_grundfracht, prozent_zwischensumme, pauschal, je_packstueck, prozent_warenwert.</summary>
-public sealed record PreisZuschlag(string Code, string Bezeichnung, string Art, decimal Wert, decimal? Mindestbetrag);
+public sealed record PreisZuschlag(string Code, string Bezeichnung, string Art, decimal Wert, decimal? Mindestbetrag, string Bedingung = "")
+{
+    /// <summary>Prozent-Zuschläge werden als Anteil gespeichert (0,08 = 8 %) und in G03 in Prozent angezeigt.</summary>
+    public bool IstProzent => Art is "prozent_grundfracht" or "prozent_zwischensumme" or "prozent_warenwert";
+}
+
+/// <summary>Eine Version der Preisliste (US-36 #284): Name und ab wann sie gilt. Bis = Tag vor der nächsten Version.</summary>
+public sealed record PreislisteVersion(long Id, string Name, DateOnly GueltigAb, DateOnly? GueltigBis)
+{
+    public bool IstGeplant(DateOnly heute) => GueltigAb > heute;
+    public bool IstAktuell(DateOnly heute) => GueltigAb <= heute && (GueltigBis is null || GueltigBis >= heute);
+
+    public string Anzeige(DateOnly heute)
+    {
+        var de = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+        string ab = GueltigAb.ToString("dd.MM.yyyy", de);
+        if (IstGeplant(heute))
+            return $"ab {ab} · {Name} (geplant)";
+        if (IstAktuell(heute))
+            return $"seit {ab} · {Name} (gilt jetzt)";
+        return $"{ab}–{GueltigBis?.ToString("dd.MM.yyyy", de)} · {Name} (früher)";
+    }
+}
+
+/// <summary>Regeln für eine Preisliste, gleich wie die CHECKs in Migration 027 (und ein paar mehr). Meldungen für die Oberfläche.</summary>
+public static class PreislisteRegeln
+{
+    /// <exception cref="ArgumentException">Erste Regelverletzung, verständlich formuliert.</exception>
+    public static void Pruefen(string name, DateOnly gueltigAb, DateOnly heute, Preisliste p)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArgumentException("Bitte einen Namen für die Preisliste eingeben.");
+        if (name.Trim().Length > 100)
+            throw new ArgumentException("Der Name darf höchstens 100 Zeichen lang sein.");
+        if (gueltigAb <= heute)
+            throw new ArgumentException("Eine neue Version muss frühestens morgen gelten – frühere Preise bleiben so nachvollziehbar.");
+        if (gueltigAb > heute.AddYears(5))
+            throw new ArgumentException("„Gültig ab“ liegt mehr als fünf Jahre in der Zukunft.");
+        if (p.Mindestpreis < 0)
+            throw new ArgumentException("Der Mindestpreis darf nicht negativ sein.");
+        if (p.VolumenfaktorKgJeM3 <= 0)
+            throw new ArgumentException("Der Volumenfaktor muss größer als 0 sein.");
+        if (p.Umwegfaktor < 1)
+            throw new ArgumentException("Der Umwegfaktor muss mindestens 1 sein.");
+        if (p.MwstSatz is < 0 or > 1)
+            throw new ArgumentException("Die Mehrwertsteuer muss zwischen 0 und 100 % liegen.");
+        if (p.Klassen.Count == 0)
+            throw new ArgumentException("Es braucht mindestens eine Gewichtsklasse.");
+        if (p.Klassen.Count > 30)
+            throw new ArgumentException("Bitte höchstens 30 Gewichtsklassen.");
+        if (p.Klassen.Select(k => k.BisKg).Distinct().Count() != p.Klassen.Count)
+            throw new ArgumentException("Jede Gewichtsklasse braucht ein eigenes „bis kg“.");
+        foreach (PreisGewichtsklasse k in p.Klassen)
+        {
+            if (k.BisKg <= 0)
+                throw new ArgumentException("„bis kg“ muss größer als 0 sein.");
+            if (string.IsNullOrWhiteSpace(k.Bezeichnung))
+                throw new ArgumentException($"Die Gewichtsklasse bis {k.BisKg:N0} kg braucht eine Bezeichnung.");
+            if (k.Grundpreis < 0 || k.PreisJeKm < 0 || k.MautJeKm < 0)
+                throw new ArgumentException($"Die Preise der Gewichtsklasse „{k.Bezeichnung}“ dürfen nicht negativ sein.");
+        }
+        foreach (PreisZuschlag z in p.Zuschlaege.Values)
+        {
+            if (z.IstProzent && z.Wert is < -1 or > 5)
+                throw new ArgumentException($"{z.Code} {z.Bezeichnung}: Bitte einen Wert zwischen −100 % und 500 %.");
+            if (!z.IstProzent && z.Wert < 0)
+                throw new ArgumentException($"{z.Code} {z.Bezeichnung}: Der Betrag darf nicht negativ sein.");
+            if (z.Mindestbetrag is < 0)
+                throw new ArgumentException($"{z.Code} {z.Bezeichnung}: Der Mindestbetrag darf nicht negativ sein.");
+        }
+    }
+}
 
 /// <summary>Eine Zeile des Rechenwegs (Grundfracht, ein Zuschlag, Maut).</summary>
 public sealed record PreisPosten(string Code, string Bezeichnung, decimal Betrag);

@@ -240,7 +240,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="StatusText" Style="{StaticResource HinweisText}" FontSize="13" VerticalAlignment="Center" />
                             <TextBlock x:Name="ZeichenText" Grid.Column="1" Style="{StaticResource HinweisText}" FontSize="12"
-                                       VerticalAlignment="Center" Text="Strg + Enter sendet" />
+                                       VerticalAlignment="Center" Text="Enter sendet · Shift + Enter neue Zeile" />
                         </Grid>
                     </StackPanel>
                 </Border>

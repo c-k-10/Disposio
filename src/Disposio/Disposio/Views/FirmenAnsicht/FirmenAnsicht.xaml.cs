@@ -459,6 +459,7 @@ namespace Disposio.Views
             "F04" => "\uE90F",                            // Wartung
             "F10" => "\uE787",                            // Kalender (Fristen & Termine)
             "G02" or "L05" => "\uE9D2",                   // Kennzahlen
+            "G03" or "K07" => "\uE8EF",                   // Preisliste (Rechner)
             "K01" => "\uE716",                            // Benutzer
             "K06" => "\uE902",                            // Abteilungen
             "K03" => "\uE8D7",                            // Rollen

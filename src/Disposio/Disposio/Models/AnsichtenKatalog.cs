@@ -25,10 +25,12 @@ public static class AnsichtenKatalog
         new("K03", "Rollen & Rechte", "Rollen & Rechte", "Zugriffsbereiche verständlich erklären.", FirmenRolle.Kundenadmin),
         new("K04", "Passwort-Richtlinien", "Passwort-Richtlinien", "Unternehmensweite Anmeldevorgaben konfigurieren.", FirmenRolle.Kundenadmin),
         new("K05", "Aktionsprotokoll", "Aktionsprotokoll", "Nachvollziehen, wer im Unternehmen wann was geändert hat.", FirmenRolle.Kundenadmin),
+        new("K07", "Preisliste", "Preisliste", "Gültige, geplante und frühere Preise ansehen (ändern kann die Geschäftsführung).", FirmenRolle.Kundenadmin),
 
         // Inhaber / Geschäftsführer
         new("G01", "Unternehmensübersicht", "Unternehmensübersicht", "Unternehmensweite Leistung und auffällige Bereiche erkennen.", FirmenRolle.Inhaber),
         new("G02", "Kennzahlen & Berichte", "Kennzahlen & Statistik", "Berichte nach Zeitraum und Abteilung vergleichen.", FirmenRolle.Inhaber),
+        new("G03", "Preisliste", "Preisliste", "Preise für Sendungen festlegen: neue Versionen ab einem Datum, frühere bleiben nachvollziehbar.", FirmenRolle.Inhaber),
 
         // Abteilungsleiter
         new("L01", "Abteilungsübersicht", "Meine Abteilung", "Fahrzeuge und Meldungen der eigenen Abteilung überblicken.", FirmenRolle.Abteilungsleiter),
