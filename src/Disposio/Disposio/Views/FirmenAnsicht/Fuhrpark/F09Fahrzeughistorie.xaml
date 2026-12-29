@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- F09 „Fahrzeughistorie“ (#190): alle behobenen Schäden eines Fahrzeugs, unbefristet, zuletzt behobene zuerst.
-     Startwert: Fahrzeug-Id aus F01 („Historie“). Nur lesen. Später um Wartungen und Fahrten erweiterbar (#176).
-     Braucht Migration 022 (behoben_am). -->
+     #176: darunter die Fahrerbelegung, also welcher Fahrer das Fahrzeug wann hatte (aus der Fahrerzuordnung F03),
+     mit Filter nach Fahrer. Startwert: Fahrzeug-Id aus F01 („Historie“). Nur lesen.
+     Braucht Migration 022 (behoben_am) und 010 (Fahrerzuordnung). -->
 <UserControl
     x:Class="Disposio.Views.F09Fahrzeughistorie"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -147,6 +148,62 @@
                     </ItemsControl>
                     <TextBlock x:Name="LeerText" Style="{StaticResource HinweisText}" TextWrapping="Wrap" Visibility="Collapsed" />
                     <TextBlock x:Name="DatenHinweis" Style="{StaticResource HinweisText}" TextWrapping="Wrap" Visibility="Collapsed" />
+                </StackPanel>
+            </Border>
+
+            <!-- #176 Fahrerbelegung: welcher Fahrer hatte dieses Fahrzeug wann. Filter nach Fahrer. -->
+            <Border x:Name="BelegungKarte" Style="{StaticResource KarteStyle}">
+                <StackPanel Spacing="12">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="260" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="BelegungTitel" Text="Fahrerbelegung" Style="{StaticResource UeberschriftText}" VerticalAlignment="Center" />
+                        <ComboBox x:Name="BelegungFahrerBox" Grid.Column="1" Style="{StaticResource FormComboBox}"
+                                  HorizontalAlignment="Stretch" AutomationProperties.Name="Fahrerbelegung nach Fahrer filtern"
+                                  SelectionChanged="BelegungFahrer_SelectionChanged" />
+                    </Grid>
+                    <Border Background="{StaticResource InputBrush}" CornerRadius="4" Padding="14,10">
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1.4*" />
+                                <ColumnDefinition Width="1*" />
+                                <ColumnDefinition Width="1*" />
+                                <ColumnDefinition Width="0.8*" />
+                                <ColumnDefinition Width="1.6*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Fahrer" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="1" Text="Von" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="2" Text="Bis" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="3" Text="Dauer" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="4" Text="Bemerkung" Style="{StaticResource HinweisText}" FontWeight="SemiBold" />
+                        </Grid>
+                    </Border>
+
+                    <ItemsControl x:Name="BelegungListe">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="local:BelegungZeile">
+                                <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,12">
+                                    <Grid ColumnSpacing="16">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="1.4*" />
+                                            <ColumnDefinition Width="1*" />
+                                            <ColumnDefinition Width="1*" />
+                                            <ColumnDefinition Width="0.8*" />
+                                            <ColumnDefinition Width="1.6*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{x:Bind Fahrer}" Style="{StaticResource NormalText}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                        <TextBlock Grid.Column="1" Text="{x:Bind Von}" Style="{StaticResource NormalText}" TextWrapping="Wrap" />
+                                        <TextBlock Grid.Column="2" Text="{x:Bind Bis}" Style="{StaticResource NormalText}" TextWrapping="Wrap" />
+                                        <TextBlock Grid.Column="3" Text="{x:Bind Dauer}" Style="{StaticResource NormalText}" TextWrapping="Wrap" />
+                                        <TextBlock Grid.Column="4" Text="{x:Bind Bemerkung}" Style="{StaticResource HinweisText}" TextWrapping="Wrap" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock x:Name="BelegungLeerText" Style="{StaticResource HinweisText}" TextWrapping="Wrap" Visibility="Collapsed" />
                 </StackPanel>
             </Border>
         </StackPanel>
